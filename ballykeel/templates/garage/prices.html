@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Prices - Ballykeel Motor Factors{% endblock %}
+{% block content %}
+<h1 class="page-title">{{ g.user.garage_name }}</h1>
+<p class="lede">Account {{ g.user.account_code }}. {{ level_label }} account: {{ discount }}% off list. Prices ex VAT.</p>
+
+<form method="get" action="{{ url_for('garage.prices') }}" class="search-form" role="search">
+  <label class="hint" for="q">Part number or description</label>
+  <input id="q" name="q" type="search" class="search-input" value="{{ q }}" autocomplete="off" autofocus>
+  <button type="submit" class="btn btn-primary">Search</button>
+</form>
+
+{% if state == 'hint' %}
+  <p class="empty">Search by part number or description, e.g. BRK-1042 or brake pads focus</p>
+{% elif state == 'short' %}
+  <p class="empty">Type at least 2 characters</p>
+{% elif state == 'none' %}
+  <p class="empty">No parts match '{{ q }}'. Phone the counter if you need help.</p>
+{% else %}
+  <div class="results-head" aria-hidden="true">
+    <span>Part no</span><span>Description</span><span>Stock</span><span>List</span><span>Your price</span>
+  </div>
+  <ol class="results">
+    {% for r in results %}
+    <li class="result">
+      <span class="result-pn">{{ r.part_number }}</span>
+      <span class="result-desc">{{ r.description }}</span>
+      <span class="result-stock {{ r.stock_class }}">{{ r.stock_text }}</span>
+      <span class="result-list">List {{ r.list_price }}</span>
+      <span class="ticket">
+        <span class="ticket-price">{{ r.your_price }}</span>
+        <span class="ticket-vat">ex VAT</span>
+      </span>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if more_exist %}
+    <p class="hint">Showing the first {{ search_limit }} results. Add more words to narrow it down.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block footer %}
+{% if updated_at %}
+<p class="site-footer">Prices and stock as of {{ updated_at | dublin_time }}</p>
+{% endif %}
+{% endblock %}

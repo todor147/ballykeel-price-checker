@@ -135,6 +135,7 @@ a { color: var(--ink); }
   font: inherit;
   font-size: 1.25rem;
 }
+.search-form label { flex: 0 0 100%; }
 .search-form .btn { min-height: 56px; }
 
 .choice {

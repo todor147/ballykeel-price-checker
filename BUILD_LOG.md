@@ -43,3 +43,4 @@ The full reasoning is in PLAN.md section 11. In brief:
 - Step 2 (core/csv_import.py + tests): done. Sample file gives the 4 expected rows and skipped lines 2, 7, 8; parts_bad_rows.csv gives 3 valid, 14 skipped, 1 blank.
 - Step 3 (core/catalogue_diff.py + tests): done. 73 tests green in total.
 - Step 4 (app factory, db, auth, seed, base templates, CSS, test_auth): done. A placeholder `garage.prices` route exists until step 5. The full stylesheet and favicon were written in this step because base.html needs them.
+- Step 5 (parts search, garage /prices page, test_search S1-S8, test_isolation I1-I4, I6-I8): done. I5 is written for all staff URLs in the plan but each case skips until the staff blueprint exists (step 6). 98 passed, 9 skipped. Two test-writing slips fixed while building (wrong escaped apostrophe form in two assertions); the application code needed no fix, so nothing is logged under AI mistakes.

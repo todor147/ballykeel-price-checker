@@ -1,0 +1,75 @@
+"""Search rules and the states of the garage price page."""
+from ballykeel.data import parts
+from ballykeel.db import get_db
+from conftest import SILVER_LOGIN, insert_part, login
+
+
+def part_numbers(app, query):
+    with app.app_context():
+        rows, _more = parts.search_parts(get_db(), query)
+    return [r["part_number"] for r in rows]
+
+
+def page(client, query):
+    login(client, *SILVER_LOGIN)
+    return client.get("/prices", query_string={"q": query}).get_data(as_text=True)
+
+
+def test_s1_partial_and_case_insensitive_part_number(app):
+    assert part_numbers(app, "brk-10") == ["BRK-1042", "BRK-1043"]
+
+
+def test_s2_description_words_are_anded(app):
+    assert part_numbers(app, "brake focus rear") == ["BRK-1043"]
+
+
+def test_s3_exact_part_number_sorts_first(app):
+    with app.app_context():
+        db = get_db()
+        # "ABC-BRK-1042" would sort before "BRK-1042" alphabetically, so only the
+        # exact-match rule can put BRK-1042 first.
+        insert_part(db, "ABC-BRK-1042", "Odd part", 100, 1)
+        insert_part(db, "BRK-10420", "Another odd part", 100, 1)
+    result = part_numbers(app, "BRK-1042")
+    assert result[0] == "BRK-1042"
+    assert result[1] == "BRK-10420"  # starts with the query, so second
+    assert result[2] == "ABC-BRK-1042"
+
+
+def test_s4_percent_and_underscore_are_literal(app):
+    assert part_numbers(app, "%%") == []
+    assert part_numbers(app, "BRK_1042") == []  # _ must not match the hyphen
+    with app.app_context():
+        insert_part(get_db(), "PCT-1", "Sale 50% off", 100, 1)
+    assert part_numbers(app, "50%") == ["PCT-1"]
+
+
+def test_s5_short_and_empty_queries(client):
+    assert "Type at least 2 characters" in page(client, "a")
+    html = page(client, "")
+    assert "Search by part number or description" in html
+    assert "Type at least 2 characters" not in html
+
+
+def test_s6_no_results_message_escapes_the_query(client):
+    html = page(client, "zz<b>")
+    assert "Phone the counter if you need help." in html
+    assert "No parts match 'zz&lt;b&gt;'" in html
+    assert "zz<b>" not in html
+
+
+def test_s7_results_are_limited_to_50(app, client):
+    with app.app_context():
+        db = get_db()
+        for i in range(60):
+            insert_part(db, f"LMP-{i:03d}", "Bulb", 100, 1)
+    html = page(client, "LMP-")
+    assert html.count('<li class="result">') == 50
+    assert "Showing the first 50 results. Add more words to narrow it down." in html
+
+
+def test_s8_stock_text(client):
+    html = page(client, "BRK-1042")
+    assert "22 in stock" in html
+    html = page(client, "WPR-2400")
+    assert "Out of stock" in html
