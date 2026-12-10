@@ -1,3 +1,4 @@
+PRAGMA user_version = 2;
 DROP TABLE IF EXISTS account_events;
 DROP TABLE IF EXISTS rate_changes;
 DROP TABLE IF EXISTS discount_rates;
@@ -73,7 +74,8 @@ CREATE TABLE uploads (
   rolled_back_by  INTEGER REFERENCES users(id),
   rolled_back_at  TEXT,
   discarded_by    INTEGER REFERENCES users(id),
-  discarded_at    TEXT
+  discarded_at    TEXT,
+  snapshot_pruned INTEGER NOT NULL DEFAULT 0 CHECK (snapshot_pruned IN (0,1))  -- saved copy removed to save space
 );
 
 CREATE TABLE upload_rows (            -- staged valid rows of a pending upload

@@ -19,10 +19,7 @@
     <ul>
       {% for w in warnings %}<li>{{ w }}</li>{% endfor %}
     </ul>
-    <label class="check">
-      <input type="checkbox" name="ack_warnings" value="1" form="confirm-form">
-      I've read the warnings and want to go ahead
-    </label>
+    <p class="hint">You tick a box next to the button you choose, at the bottom of this page.</p>
   </section>
   {% endif %}
 
@@ -38,23 +35,10 @@
     <div><dt>Not in file</dt><dd>{{ diff.not_in_file | length }}</dd></div>
   </dl>
 
-  {# 4. Mode block: both outcomes are shown so the choice is clear #}
-  <section class="panel">
-    <fieldset>
-      <legend>What should happen to parts that are not in this file?</legend>
-      <label class="choice">
-        <input type="radio" name="mode" value="merge" form="confirm-form" required{% if mode == 'merge' %} checked{% endif %}>
-        <span><strong>Merge</strong><br><span class="hint">Parts not in this file ({{ removal_count }}) stay as they are.</span></span>
-      </label>
-      <label class="choice">
-        <input type="radio" name="mode" value="replace" form="confirm-form" required{% if mode == 'replace' %} checked{% endif %}>
-        <span><strong>Replace</strong><br><span class="hint">{{ removal_count }} part{{ "" if removal_count == 1 else "s" }} not in this file will be removed.</span></span>
-      </label>
-    </fieldset>
-    {% if diff.kept_because_skipped %}
-      <p class="hint">{{ diff.kept_because_skipped | length }} part{{ "" if diff.kept_because_skipped | length == 1 else "s" }} named in skipped rows {{ "is" if diff.kept_because_skipped | length == 1 else "are" }} kept unchanged in both modes.</p>
-    {% endif %}
-  </section>
+  {# 4. Kept-parts note. The two outcomes are shown next to their buttons at the bottom. #}
+  {% if diff.kept_because_skipped %}
+    <p class="hint">{{ diff.kept_because_skipped | length }} part{{ "" if diff.kept_because_skipped | length == 1 else "s" }} named in skipped rows {{ "is" if diff.kept_because_skipped | length == 1 else "are" }} kept unchanged in both modes.</p>
+  {% endif %}
 
   {# 5. Tables, each capped at preview_rows #}
   <h2 class="section-new">New parts ({{ diff.added | length }})</h2>
@@ -125,13 +109,29 @@
 {% else %}<p class="empty">No rows were skipped.</p>{% endif %}
 
 {% if pending %}
-  {# 6. Confirm and discard #}
+  {# 6. One confirm form per mode. The mode chosen at upload comes first and is highlighted. #}
+  <h2>Apply this upload</h2>
+  <p class="hint">Choose one. Each button applies the upload in that mode.</p>
+  {% for opt in options %}
+  <form id="confirm-{{ opt.mode }}" class="panel confirm-option{% if loop.first %} confirm-chosen{% endif %}" method="post" action="{{ url_for('staff.confirm', upload_id=upload.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="seen_version" value="{{ seen_version }}">
+    <input type="hidden" name="mode" value="{{ opt.mode }}">
+    <h3>{{ opt.label }}{% if loop.first %} (chosen at upload){% endif %}</h3>
+    <p>{{ opt.outcome }}</p>
+    {% if opt.warnings %}
+    <ul>
+      {% for w in opt.warnings %}<li>{{ w }}</li>{% endfor %}
+    </ul>
+    <label class="check" for="ack-{{ opt.mode }}">
+      <input type="checkbox" id="ack-{{ opt.mode }}" name="ack_warnings" value="1" required>
+      I've read the warnings and want to go ahead
+    </label>
+    {% endif %}
+    <button type="submit" class="btn {{ 'btn-primary' if loop.first else 'btn-secondary' }}">{{ opt.button }}</button>
+  </form>
+  {% endfor %}
   <section class="panel">
-    <form id="confirm-form" method="post" action="{{ url_for('staff.confirm', upload_id=upload.id) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="seen_version" value="{{ seen_version }}">
-      <button type="submit" class="btn btn-primary">Confirm and apply</button>
-    </form>
     <form method="post" action="{{ url_for('staff.discard', upload_id=upload.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="btn btn-secondary">Discard upload</button>
@@ -153,18 +153,17 @@
     {% endif %}
   </dl>
   {% if upload.applied_at %}<p>Applied by {{ upload.applied_by_name }} on {{ upload.applied_at | dublin_time }}.</p>{% endif %}
-  {% if upload.rolled_back_at %}<p>Undone by {{ upload.rolled_back_by_name }} on {{ upload.rolled_back_at | dublin_time }}.</p>{% endif %}
+  {% if upload.rolled_back_at %}<p>Rolled back by {{ upload.rolled_back_by_name }} on {{ upload.rolled_back_at | dublin_time }}.</p>{% endif %}
   {% if upload.discarded_at %}<p>Discarded by {{ upload.discarded_by_name }} on {{ upload.discarded_at | dublin_time }}.</p>{% endif %}
 
-  {% if can_undo %}
-  <section class="panel panel-danger">
-    <h2>Undo this upload</h2>
-    <p>This puts the catalogue back as it was before this upload.</p>
-    <form method="post" action="{{ url_for('staff.undo', upload_id=upload.id) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label class="check"><input type="checkbox" name="confirm_undo" value="1"> I want to undo this upload</label>
-      <button type="submit" class="btn btn-danger">Undo this upload</button>
-    </form>
+  {% if upload.status == 'applied' %}
+  <section class="panel">
+    {% if restore_blocker %}
+      <h2>Restore</h2>
+      <p>{{ restore_blocker }}</p>
+    {% else %}
+      <p><a class="btn btn-secondary" href="{{ url_for('staff.restore_page', upload_id=upload.id) }}">Restore to before this upload</a></p>
+    {% endif %}
   </section>
   {% endif %}
 {% endif %}

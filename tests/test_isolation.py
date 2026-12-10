@@ -53,7 +53,7 @@ def staff_requests():
         ("GET", "/staff"), ("GET", "/staff/upload"), ("GET", "/staff/uploads"),
         ("GET", "/staff/uploads/1"), ("GET", "/staff/garages"),
         ("POST", "/staff/upload"), ("POST", "/staff/uploads/1/confirm"),
-        ("POST", "/staff/uploads/1/undo"), ("POST", "/staff/garages/1/level"),
+        ("GET", "/staff/uploads/1/restore"), ("POST", "/staff/uploads/1/restore"), ("POST", "/staff/garages/1/level"),
         ("GET", "/staff/parts"), ("GET", "/staff/rates"), ("POST", "/staff/rates"),
         ("GET", "/staff/garages/new"), ("POST", "/staff/garages/new"),
         ("GET", "/staff/garages/1"), ("POST", "/staff/garages/1/details"),
@@ -81,6 +81,11 @@ def test_i5_garage_gets_403_on_staff_urls(app, client, method, path):
             events = get_db().execute("SELECT COUNT(*) FROM account_events").fetchone()[0]
         assert (n_users, n_garages, events) == (4, 3, 0)
         assert u["is_active"] == 1 and u["must_change_password"] == 0
+    if path == "/staff/uploads/1/restore" and method == "POST":
+        with app.app_context():
+            status = get_db().execute("SELECT status FROM uploads WHERE id = 1").fetchone()[0]
+            n_parts = get_db().execute("SELECT COUNT(*) FROM parts").fetchone()[0]
+        assert (status, n_parts) == ("applied", 5)
     if path == "/staff/garages/1/level":
         with app.app_context():
             level = get_db().execute("SELECT price_level FROM garages WHERE id = 1").fetchone()[0]

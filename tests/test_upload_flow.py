@@ -1,4 +1,5 @@
 """Upload, preview, confirm, discard and undo (U1 to U13 in PLAN.md section 8)."""
+import io
 import re
 import sqlite3
 
@@ -54,6 +55,19 @@ def confirm(client, app, upload_id, mode="merge", ack=False, seen_version=None, 
     if ack:
         data["ack_warnings"] = "1"
     return client.post(f"/staff/uploads/{upload_id}/confirm", data=data, follow_redirects=follow)
+
+
+def undo(client, app, upload_id, tick=True):
+    """Undo through the one real path: open the restore page, then post what it holds.
+
+    When the page has no form (the restore is refused) the current version is posted, which
+    is what someone bypassing the hidden form would do."""
+    page = client.get(f"/staff/uploads/{upload_id}/restore").get_data(as_text=True)
+    m = re.search(r'name="seen_version" value="(\d+)"', page)
+    data = {"seen_version": m.group(1) if m else str(version(app))}
+    if tick:
+        data["confirm_restore"] = "1"
+    return client.post(f"/staff/uploads/{upload_id}/restore", data=data, follow_redirects=True)
 
 
 def text_of(resp):
@@ -124,16 +138,14 @@ def test_u5_undo_restores_exactly_and_only_once(app, staff):
     confirm(staff, app, upload_id, "replace")
     assert catalogue(app) != before
 
-    resp = staff.post(f"/staff/uploads/{upload_id}/undo", data={"confirm_undo": "1"},
-                      follow_redirects=True)
-    assert f"Upload {upload_id} undone" in text_of(resp)
+    resp = undo(staff, app, upload_id)
+    assert f"Catalogue restored to how it was before upload {upload_id}." in text_of(resp)
     assert catalogue(app) == before
     assert status(app, upload_id) == "rolled_back"
 
-    # A second undo is refused and changes nothing.
-    again = staff.post(f"/staff/uploads/{upload_id}/undo", data={"confirm_undo": "1"},
-                       follow_redirects=True)
-    assert "can&#39;t be undone" in text_of(again)
+    # A second restore is refused and changes nothing.
+    again = undo(staff, app, upload_id)
+    assert "can&#39;t be restored" in text_of(again)
     assert catalogue(app) == before
 
 
@@ -141,24 +153,10 @@ def test_u5_undo_needs_the_tick_box(app, staff):
     upload_id = stage(staff)
     confirm(staff, app, upload_id)
     after = catalogue(app)
-    resp = staff.post(f"/staff/uploads/{upload_id}/undo", data={}, follow_redirects=True)
+    resp = undo(staff, app, upload_id, tick=False)
     assert "Tick the box" in text_of(resp)
     assert catalogue(app) == after
     assert status(app, upload_id) == "applied"
-
-
-def test_u5_older_upload_cannot_be_undone_after_a_newer_one(app, staff):
-    first = stage(staff)
-    confirm(staff, app, first)
-    second = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]))
-    confirm(staff, app, second)
-    after_second = catalogue(app)
-
-    resp = staff.post(f"/staff/uploads/{first}/undo", data={"confirm_undo": "1"},
-                      follow_redirects=True)
-    assert "can&#39;t be undone" in text_of(resp)
-    assert catalogue(app) == after_second
-    assert status(app, first) == "applied"
 
 
 def test_u5_seed_import_cannot_be_undone(app, staff):
@@ -169,12 +167,14 @@ def test_u5_seed_import_cannot_be_undone(app, staff):
     with app.app_context():
         assert uploads.undoable_upload_id(get_db()) is None
 
-    # No page offers the Undo button.
+    # No page offers an undo or restore link for it.
     for page in ("/staff", "/staff/uploads", "/staff/uploads/1"):
-        assert "Undo this upload" not in text_of(staff.get(page))
+        html = text_of(staff.get(page))
+        assert "Undo this upload" not in html
+        assert "Restore to before this" not in html
 
-    # Posting the undo directly (bypassing the hidden button) is refused too.
-    resp = staff.post("/staff/uploads/1/undo", data={"confirm_undo": "1"}, follow_redirects=True)
+    # Posting the restore directly (bypassing the missing form) is refused too.
+    resp = undo(staff, app, 1)
     assert "would leave the catalogue empty" in text_of(resp)
     assert catalogue(app) == before
     assert status(app, 1) == "applied"
@@ -236,7 +236,7 @@ def test_u6b_undo_makes_an_open_preview_stale(app, staff):
     confirm(staff, app, b)
     c = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]))
     seen_by_c = version(app)  # what preview C showed, while B was applied
-    staff.post(f"/staff/uploads/{b}/undo", data={"confirm_undo": "1"})
+    undo(staff, app, b)
     assert version(app) == seen_by_c + 1  # the undo moved the version on
 
     resp = confirm(staff, app, c, seen_version=seen_by_c)
@@ -419,7 +419,7 @@ def test_u13_history_lists_uploads_with_uploader_and_counts(app, staff):
     assert "base.csv" in html and "parts.csv" in html
     # valid 4, skipped 3, then added 2, changed 1, removed 0 (merge).
     assert '<td class="num">4</td><td class="num">3</td><td class="num">2</td><td class="num">1</td><td class="num">0</td>' in flat
-    assert "Undo this upload" in html  # the latest applied upload offers undo
+    assert "Restore to before this" in html  # applied uploads with a saved copy offer a restore
 
 
 def test_preview_tables_are_capped_at_200_rows(app, staff):
@@ -434,3 +434,64 @@ def test_preview_tables_are_capped_at_200_rows(app, staff):
 def test_unknown_upload_is_404(staff):
     assert staff.get("/staff/uploads/9999").status_code == 404
     assert staff.post("/staff/uploads/9999/discard").status_code == 404
+
+
+# ---- two confirm forms, one per mode (TF1 to TF3) ----
+
+def form_block(html, mode):
+    return re.search(rf'<form id="confirm-{mode}".*?</form>', html, re.S).group(0)
+
+
+def test_tf1_only_the_form_whose_mode_has_warnings_asks_for_the_tick(app, staff):
+    # A 1-row file: Replace would remove all 5 parts (a warning), Merge removes none.
+    upload_id = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]), mode="merge")
+    html = text_of(staff.get(f"/staff/uploads/{upload_id}"))
+    merge, replace = form_block(html, "merge"), form_block(html, "replace")
+    assert 'name="ack_warnings"' not in merge
+    assert re.search(r'<input type="checkbox" id="ack-replace" name="ack_warnings" value="1" required>', replace)
+    assert "If you choose Replace:" in html  # the top panel still lists it, with no box of its own
+    assert html.count('name="ack_warnings"') == 1
+
+    # The merge form needs no tick: it applies at once (the old single form showed an unticked box).
+    before = catalogue(app)
+    resp = confirm(staff, app, upload_id, "merge", ack=False)
+    assert "Catalogue updated: 1 new, 0 changed, 0 removed." in text_of(resp)
+    assert len(catalogue(app)) == len(before) + 1
+
+
+def test_tf1b_server_still_checks_the_tick_for_replace(app, staff):
+    upload_id = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]), mode="merge")
+    before = catalogue(app)
+    resp = confirm(staff, app, upload_id, "replace", ack=False)
+    assert "tick the box" in text_of(resp)
+    assert status(app, upload_id) == "pending"
+    assert catalogue(app) == before
+
+
+def test_tf2_the_mode_chosen_at_upload_comes_first_and_is_highlighted(app, staff):
+    for mode, other in (("replace", "merge"), ("merge", "replace")):
+        html = text_of(staff.get(f"/staff/uploads/{stage(staff, mode=mode)}"))
+        assert html.index(f'id="confirm-{mode}"') < html.index(f'id="confirm-{other}"')
+        assert "confirm-chosen" in form_block(html, mode)
+        assert "confirm-chosen" not in form_block(html, other)
+        assert "(chosen at upload)" in form_block(html, mode)
+        assert "?mode=" not in html
+
+
+def test_tf3_each_form_carries_its_mode_the_version_and_a_csrf_token(make_app):
+    app = make_app(WTF_CSRF_ENABLED=True)
+    client = app.test_client()
+    token = re.search(r'name="csrf_token" value="([^"]+)"', text_of(client.get("/login"))).group(1)
+    client.post("/login", data={"email": STAFF_LOGIN[0], "password": STAFF_LOGIN[1], "csrf_token": token})
+    page = text_of(client.get("/staff/upload"))
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+    resp = client.post("/staff/upload", data={"file": (io.BytesIO(SAMPLE_CSV), "p.csv"),
+                                              "mode": "merge", "csrf_token": token},
+                       content_type="multipart/form-data")
+    html = text_of(client.get(resp.headers["Location"]))
+    seen = version(app)
+    for mode in ("merge", "replace"):
+        block = form_block(html, mode)
+        assert f'name="mode" value="{mode}"' in block
+        assert f'name="seen_version" value="{seen}"' in block
+        assert 'name="csrf_token" value="' in block

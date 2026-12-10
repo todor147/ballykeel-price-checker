@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Restore before upload {{ upload.id }} - Ballykeel Motor Factors{% endblock %}
+{% block content %}
+<h1 class="page-title">Restore the catalogue to before upload {{ upload.id }}</h1>
+<p class="lede">{{ upload.filename }}, applied by {{ upload.applied_by_name }} on {{ upload.applied_at | dublin_time }}.</p>
+
+{% if blocker %}
+  <section class="panel">
+    <h2>This can't be restored</h2>
+    <p>{{ blocker }}</p>
+    <p><a href="{{ url_for('staff.upload_detail', upload_id=upload.id) }}">Back to upload {{ upload.id }}</a></p>
+  </section>
+{% else %}
+  <p class="hint">Nothing has changed yet. Check what a restore would do, then confirm.</p>
+
+  <dl class="counts">
+    <div><dt>Parts now</dt><dd>{{ parts_now }}</dd></div>
+    <div><dt>Parts after restore</dt><dd>{{ parts_after }}</dd></div>
+    <div><dt>Brought back</dt><dd>{{ brought_back }}</dd></div>
+    <div><dt>Changed back</dt><dd>{{ changed_back }}</dd></div>
+    <div><dt>Removed</dt><dd>{{ removed }}</dd></div>
+  </dl>
+
+  <h2 class="section-changed">These uploads will be marked rolled back</h2>
+  <ul>
+    {% for u in affected %}
+      <li><a href="{{ url_for('staff.upload_detail', upload_id=u.id) }}">Upload {{ u.id }}: {{ u.filename }}</a>, applied on {{ u.applied_at | dublin_time }}</li>
+    {% endfor %}
+  </ul>
+
+  <form class="panel panel-danger" method="post" action="{{ url_for('staff.restore_post', upload_id=upload.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="seen_version" value="{{ seen_version }}">
+    <p><strong>This can't be undone.</strong> To bring these changes back, upload the files again.</p>
+    <label class="check" for="confirm-restore">
+      <input type="checkbox" id="confirm-restore" name="confirm_restore" value="1" required>
+      I want to restore the catalogue to how it was before upload {{ upload.id }}
+    </label>
+    <button type="submit" class="btn btn-danger">Restore catalogue</button>
+  </form>
+  <p><a href="{{ url_for('staff.upload_detail', upload_id=upload.id) }}">Cancel and go back to upload {{ upload.id }}</a></p>
+{% endif %}
+{% endblock %}

@@ -64,6 +64,7 @@ def make_app(tmp_path):
             "SECRET_KEY": "test",
             "WTF_CSRF_ENABLED": False,
             "PASSWORD_HASH_METHOD": "pbkdf2:sha256:1000",  # fast hashing for tests
+            "BACKUP_DIR": str(tmp_path / "backups"),  # never the real home folder
         }
         config.update(overrides)
         app = create_app(config)

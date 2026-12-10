@@ -3,6 +3,7 @@ import logging
 import os
 import secrets
 from datetime import timedelta
+from pathlib import Path
 
 from flask import Flask, g
 from flask_wtf.csrf import CSRFProtect
@@ -27,9 +28,14 @@ def create_app(test_config=None):
         # None = token lasts as long as the session, so an old preview tab still confirms.
         WTF_CSRF_TIME_LIMIT=None,
         PASSWORD_HASH_METHOD=None,  # None = werkzeug default (scrypt)
+        # How many of the latest applied uploads keep a saved copy of the catalogue (for restore).
+        SNAPSHOT_KEEP=int(os.environ.get("BALLYKEEL_SNAPSHOT_KEEP") or 20),
+        BACKUP_DIR=os.environ.get("BALLYKEEL_BACKUP_DIR") or str(Path.home() / "ballykeel-backups"),
     )
     if test_config:
         app.config.update(test_config)
+    if int(app.config["SNAPSHOT_KEEP"]) < 1:
+        raise ValueError("SNAPSHOT_KEEP must be at least 1.")
 
     if not app.config["SECRET_KEY"]:
         if not app.config.get("TESTING"):

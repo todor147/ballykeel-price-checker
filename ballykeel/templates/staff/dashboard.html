@@ -29,12 +29,8 @@
 {% if undo_upload %}
 <section class="panel panel-danger">
   <h2>Undo the last upload</h2>
-  <p>Upload {{ undo_upload.id }} ({{ undo_upload.filename }}) was applied on {{ undo_upload.applied_at | dublin_time }}. Undoing it puts the catalogue back as it was before.</p>
-  <form method="post" action="{{ url_for('staff.undo', upload_id=undo_upload.id) }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label class="check"><input type="checkbox" name="confirm_undo" value="1"> I want to undo this upload</label>
-    <button type="submit" class="btn btn-danger">Undo this upload</button>
-  </form>
+  <p>Upload {{ undo_upload.id }} ({{ undo_upload.filename }}) was applied on {{ undo_upload.applied_at | dublin_time }}. Undoing it puts the catalogue back as it was before. You check it on the next page first.</p>
+  <p><a class="btn btn-danger" href="{{ url_for('staff.restore_page', upload_id=undo_upload.id) }}">Undo this upload</a></p>
 </section>
 {% endif %}
 

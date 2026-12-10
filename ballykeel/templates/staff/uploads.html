@@ -31,12 +31,10 @@
         <td class="num">{{ u.changed_count if u.changed_count is not none else '' }}</td>
         <td class="num">{{ u.removed_count if u.removed_count is not none else '' }}</td>
         <td>
-          {% if u.id == undo_id %}
-          <form method="post" action="{{ url_for('staff.undo', upload_id=u.id) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label class="check"><input type="checkbox" name="confirm_undo" value="1"> Confirm undo</label>
-            <button type="submit" class="btn btn-danger btn-small">Undo this upload</button>
-          </form>
+          {% if u.status == 'applied' and restorable[u.id] %}
+            <a href="{{ url_for('staff.restore_page', upload_id=u.id) }}">Restore to before this</a>
+          {% elif u.status == 'applied' %}
+            <a href="{{ url_for('staff.upload_detail', upload_id=u.id) }}">Can't restore</a>
           {% elif u.status == 'pending' %}
             <a href="{{ url_for('staff.upload_detail', upload_id=u.id) }}">Review</a>
           {% endif %}

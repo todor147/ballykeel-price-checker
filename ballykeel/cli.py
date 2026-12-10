@@ -5,7 +5,7 @@ import click
 
 from ballykeel.core.csv_import import parse_parts_csv
 from ballykeel.data import garages, uploads, users
-from ballykeel.db import get_db, init_db, transaction
+from ballykeel.db import backup_database, get_db, init_db, restore_database, transaction
 
 # Demo-only logins (the README says so). Change before any real use.
 STAFF = ("counter@ballykeel.test", "Counter-Demo-2026!", "Ballykeel Counter")
@@ -67,3 +67,36 @@ def register(app) -> None:
         click.echo(f"  staff     {STAFF[0]}  {STAFF[1]}")
         for _code, name, _town, level, email, password in GARAGES:
             click.echo(f"  {level:<9} {email}  {password}  ({name})")
+
+    @app.cli.command("backup-db")
+    @click.option("--dir", "dest_dir", type=click.Path(file_okay=False), default=None,
+                  help="Folder for the backup (default: the BACKUP_DIR setting).")
+    def backup_db_command(dest_dir):
+        """Write a timestamped copy of the database."""
+        try:
+            path = backup_database(dest_dir or app.config["BACKUP_DIR"])
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(f"Backup written to {path}")
+
+    @app.cli.command("restore-db")
+    @click.argument("file", type=click.Path(exists=True, dir_okay=False))
+    @click.option("--yes", is_flag=True, help="Do not ask for confirmation.")
+    def restore_db_command(file, yes):
+        """Replace all data with a backup file. Stop the app first."""
+        if not yes:
+            click.confirm("This replaces all data with the backup. Continue?", abort=True)
+        try:
+            safety = restore_database(file, app.config["BACKUP_DIR"])
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(f"Restored from {file}. The previous data was saved to {safety}.")
+
+    @app.cli.command("prune-snapshots")
+    @click.option("--keep", type=click.IntRange(min=1), default=None,
+                  help="How many of the latest applied uploads keep a saved copy.")
+    def prune_snapshots_command(keep):
+        """Remove saved catalogue copies for older uploads."""
+        keep = keep or app.config["SNAPSHOT_KEEP"]
+        removed = uploads.prune_snapshots(get_db(), keep)
+        click.echo(f"Saved copies kept for the latest {keep} applied uploads. Removed {removed}.")

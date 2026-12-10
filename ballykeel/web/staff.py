@@ -1,5 +1,5 @@
-"""Staff blueprint: dashboard, upload with preview, confirm, discard, undo, parts, rates."""
-from flask import (Blueprint, abort, flash, g, redirect, render_template,
+"""Staff blueprint: dashboard, upload with preview, confirm, discard, restore, parts, rates."""
+from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
                    request, url_for)
 
 from ballykeel.core.catalogue_diff import build_warnings, is_big_price_change, removals_for_mode
@@ -77,8 +77,10 @@ def upload_post():
 @bp.get("/uploads")
 def upload_history():
     db = get_db()
-    return render_template("staff/uploads.html", rows=uploads.list_uploads(db),
-                           undo_id=uploads.undoable_upload_id(db))
+    rows = uploads.list_uploads(db)
+    # Applied uploads either offer a restore link or say they can't be restored.
+    restorable = {u["id"]: uploads.restore_blocker(u) is None for u in rows if u["status"] == "applied"}
+    return render_template("staff/uploads.html", rows=rows, restorable=restorable)
 
 
 def _change_rows(changes):
@@ -112,14 +114,26 @@ def _preview(upload):
     diff = uploads.diff_for_upload(db, upload_id)
     current_count = parts.count_parts(db)
 
-    # The mode radio starts on the mode chosen at upload, unless a redirect carries another.
-    mode = request.args.get("mode")
-    if mode not in uploads.MODES:
-        mode = upload["mode"]
-
-    # Warnings for both modes, so switching the radio never hides one. Warnings that only
-    # apply to Replace (the removal count) are labelled so staff know when they matter.
+    # One confirm form per mode, so the tick box sits next to the button it belongs to.
+    # The mode chosen at upload comes first and is highlighted.
     args = (current_count, upload["data_rows"], upload["skipped_rows"])
+    removal_count = len(removals_for_mode(diff, "replace"))
+    options = {
+        "merge": {
+            "mode": "merge", "label": "Merge", "button": "Apply as Merge",
+            "outcome": f"Parts not in this file ({removal_count}) stay as they are.",
+        },
+        "replace": {
+            "mode": "replace", "label": "Replace", "button": "Apply as Replace",
+            "outcome": f"{removal_count} part{'' if removal_count == 1 else 's'} not in this file will be removed.",
+        },
+    }
+    for opt in options.values():
+        opt["warnings"] = build_warnings(diff, opt["mode"], *args)
+    order = ["replace", "merge"] if upload["mode"] == "replace" else ["merge", "replace"]
+    options = [options[m] for m in order]
+
+    # Top panel: every warning from either mode, replace-only ones labelled.
     merge_warnings = build_warnings(diff, "merge", *args)
     replace_only = [w for w in build_warnings(diff, "replace", *args) if w not in merge_warnings]
     warnings = merge_warnings + ["If you choose Replace: " + w for w in replace_only]
@@ -130,9 +144,8 @@ def _preview(upload):
         pending=True,
         notes=[n for n in upload["notes"].split("\n") if n],
         diff=diff,
-        mode=mode,
+        options=options,
         warnings=warnings,
-        removal_count=len(removals_for_mode(diff, "replace")),
         changes=_change_rows(diff.changed),
         skipped=uploads.get_skipped_rows(db, upload_id),
         preview_rows=PREVIEW_ROWS,
@@ -153,11 +166,11 @@ def upload_detail(upload_id):
         notes=[n for n in upload["notes"].split("\n") if n],
         skipped=uploads.get_skipped_rows(db, upload_id),
         preview_rows=PREVIEW_ROWS,
-        can_undo=uploads.undoable_upload_id(db) == upload_id,
+        restore_blocker=uploads.restore_blocker(upload) if upload["status"] == "applied" else None,
     )
 
 
-# ---------- confirm, discard, undo ----------
+# ---------- confirm, discard, restore ----------
 
 @bp.post("/uploads/<int:upload_id>/confirm")
 def confirm(upload_id):
@@ -184,15 +197,16 @@ def confirm(upload_id):
                               upload["data_rows"], upload["skipped_rows"])
     if warnings and not request.form.get("ack_warnings"):
         flash("Read the warnings and tick the box to go ahead, or discard the upload.", "error")
-        return redirect(url_for("staff.upload_detail", upload_id=upload_id, mode=mode))
+        return redirect(detail)
 
     # 3. Apply. apply_upload re-checks everything inside one transaction.
     try:
         result = uploads.apply_upload(db, upload_id, mode=mode, seen_version=seen_version,
-                                      user_id=g.user["id"])
+                                      user_id=g.user["id"],
+                                      keep_snapshots=current_app.config["SNAPSHOT_KEEP"])
     except uploads.StaleCatalogue as exc:  # 4. someone else changed the catalogue
         flash(str(exc), "error")
-        return redirect(url_for("staff.upload_detail", upload_id=upload_id, mode=mode))
+        return redirect(detail)
     except uploads.UploadNotPending:  # 4. double click, or applied in another tab
         flash("This upload was already applied or discarded.", "info")
         return redirect(detail)
@@ -221,17 +235,50 @@ def discard(upload_id):
     return redirect(url_for("staff.upload_history"))
 
 
-@bp.post("/uploads/<int:upload_id>/undo")
-def undo(upload_id):
-    if not request.form.get("confirm_undo"):
-        flash("Tick the box to confirm the undo.", "error")
-        return redirect(url_for("staff.dashboard"))
+@bp.get("/uploads/<int:upload_id>/restore")
+def restore_page(upload_id):
+    db = get_db()
+    upload = _get_upload_or_404(upload_id)
+    blocker = uploads.restore_blocker(upload)
+    if blocker:
+        return render_template("staff/restore.html", upload=upload, blocker=blocker)
+    # Read the version first; a change while this page is built makes the POST stale.
+    seen_version = uploads.current_version(db)
+    diff = uploads.restore_preview(db, upload_id)
+    parts_now = parts.count_parts(db)
+    return render_template(
+        "staff/restore.html",
+        upload=upload,
+        blocker=None,
+        seen_version=seen_version,
+        parts_now=parts_now,
+        parts_after=parts_now + len(diff.added) - len(diff.not_in_file),
+        brought_back=len(diff.added),
+        changed_back=len(diff.changed),
+        removed=len(diff.not_in_file),
+        affected=[uploads.get_upload(db, i) for i in uploads.uploads_rolled_back_by(db, upload_id)],
+    )
+
+
+@bp.post("/uploads/<int:upload_id>/restore")
+def restore_post(upload_id):
+    _get_upload_or_404(upload_id)
+    page = url_for("staff.restore_page", upload_id=upload_id)
     try:
-        uploads.rollback_upload(get_db(), upload_id, g.user["id"])
-    except uploads.CannotUndo as exc:
+        seen_version = int(request.form.get("seen_version", ""))
+    except ValueError:
+        abort(400)
+    if not request.form.get("confirm_restore"):
+        flash("Tick the box to confirm the restore.", "error")
+        return redirect(page)
+    try:
+        ids = uploads.restore_before(get_db(), upload_id, seen_version=seen_version,
+                                     user_id=g.user["id"])
+    except (uploads.StaleCatalogue, uploads.CannotRestore) as exc:
         flash(str(exc), "error")
-        return redirect(url_for("staff.dashboard"))
-    flash(f"Upload {upload_id} undone. The catalogue is back as it was before it.", "success")
+        return redirect(page)
+    flash(f"Catalogue restored to how it was before upload {upload_id}. "
+          f"Uploads rolled back: {', '.join(str(i) for i in ids)}.", "success")
     return redirect(url_for("staff.dashboard"))
 
 

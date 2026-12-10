@@ -1,8 +1,9 @@
-"""Upload queries and the apply / undo logic. All SQL for uploads lives here.
+"""Upload queries and the apply / restore logic. All SQL for uploads lives here.
 
 Life of an upload: create_pending_upload (staged, catalogue untouched) then either
-apply_upload, discard_upload, or nothing. An applied upload can be undone with
-rollback_upload while it is still the latest change to the catalogue.
+apply_upload, discard_upload, or nothing. Applying saves a copy of the catalogue as it was
+before; restore_before puts that copy back (and marks that upload and every later applied
+one as rolled back). Only the latest SNAPSHOT_KEEP applied uploads keep their copy.
 """
 from ballykeel.core.catalogue_diff import CatalogueDiff, Part, compute_diff, removals_for_mode
 from ballykeel.core.csv_import import ParseResult
@@ -25,7 +26,7 @@ class StaleCatalogue(UploadError):
     pass
 
 
-class CannotUndo(UploadError):
+class CannotRestore(UploadError):
     pass
 
 
@@ -75,7 +76,8 @@ _UPLOAD_SELECT = """
            u1.display_name AS uploaded_by_name,
            u2.display_name AS applied_by_name,
            u3.display_name AS rolled_back_by_name,
-           u4.display_name AS discarded_by_name
+           u4.display_name AS discarded_by_name,
+           EXISTS(SELECT 1 FROM part_snapshots ps WHERE ps.upload_id = up.id) AS has_snapshot
     FROM uploads up
     JOIN users u1 ON u1.id = up.uploaded_by
     LEFT JOIN users u2 ON u2.id = up.applied_by
@@ -129,7 +131,7 @@ def diff_for_upload(db, upload_id: int) -> CatalogueDiff:
 
 
 def apply_upload(db, upload_id: int, *, mode: str, seen_version: int,
-                 user_id: int) -> CatalogueDiff:
+                 user_id: int, keep_snapshots: int = 20) -> CatalogueDiff:
     """Make a pending upload live. Everything happens in one transaction."""
     if mode not in MODES:
         raise ValueError(f"Unknown mode: {mode!r}")
@@ -143,7 +145,7 @@ def apply_upload(db, upload_id: int, *, mode: str, seen_version: int,
             raise UploadNotPending("This upload was already applied or discarded.")
 
         # 2. seen_version is the catalogue version the staff member looked at in the
-        # preview. If anything changed since (another apply or an undo), what they
+        # preview. If anything changed since (another apply or a restore), what they
         # confirmed is no longer what would happen, so make them look again.
         if current_version(db) != seen_version:
             raise StaleCatalogue(
@@ -153,7 +155,7 @@ def apply_upload(db, upload_id: int, *, mode: str, seen_version: int,
         # 3. Work the diff out again from the live data rather than trusting the preview.
         diff = diff_for_upload(db, upload_id)
 
-        # 4. Snapshot BEFORE the upsert: this copy of the whole catalogue is what undo restores.
+        # 4. Snapshot BEFORE the upsert: this copy of the whole catalogue is what restore puts back.
         db.execute(
             """INSERT INTO part_snapshots (upload_id, part_number, description,
                                            list_price_cents, stock, updated_at)
@@ -196,6 +198,10 @@ def apply_upload(db, upload_id: int, *, mode: str, seen_version: int,
         )
         if cur.rowcount != 1:
             raise UploadNotPending("This upload was already applied or discarded.")
+
+        # 9. Last step, AFTER the upload is marked applied, so "the latest N applied uploads"
+        # includes this one and it always keeps its own snapshot.
+        _prune_snapshots(db, keep_snapshots)
     return diff
 
 
@@ -211,35 +217,117 @@ def discard_upload(db, upload_id: int, user_id: int) -> None:
             raise UploadNotPending("This upload was already applied or discarded.")
 
 
-def _latest_apply_id(db) -> int | None:
-    """The latest applied upload if nothing changed after it, else None. Undo also needs a non-empty snapshot."""
+def restore_blocker(upload) -> str | None:
+    """Why the catalogue can't be restored to before this upload, or None if it can.
+
+    The pruned check comes first: a pruned upload also has no snapshot rows, but the honest
+    reason is that the copy was removed. "Empty" only means the catalogue was empty before
+    the upload (the seed import), where restoring would delete every part.
+    """
+    n = upload["id"]
+    if upload["status"] != "applied":
+        return (f"Upload {n} is not live (it was never applied, or it was already rolled back), "
+                "so the catalogue can't be restored to before it.")
+    if upload["snapshot_pruned"]:
+        return (f"The saved copy of the catalogue from before upload {n} was removed to save space, "
+                "so it can't be restored.")
+    if not upload["has_snapshot"]:
+        return (f"Restoring to before upload {n} would leave the catalogue empty, so it can't be "
+                "restored. Upload a corrected file instead.")
+    return None
+
+
+def get_snapshot_parts(db, upload_id: int) -> list[Part]:
+    rows = db.execute(
+        """SELECT part_number, description, list_price_cents, stock
+           FROM part_snapshots WHERE upload_id = ? ORDER BY part_number""",
+        (upload_id,),
+    ).fetchall()
+    return [Part(r["part_number"], r["description"], r["list_price_cents"], r["stock"])
+            for r in rows]
+
+
+def restore_preview(db, upload_id: int) -> CatalogueDiff:
+    """What a restore would do: added = brought back, changed = changed back, not_in_file = removed."""
+    return compute_diff(load_catalogue(db), get_snapshot_parts(db, upload_id), set())
+
+
+def uploads_rolled_back_by(db, upload_id: int) -> list[int]:
+    """Ids of the applied uploads a restore to before upload_id would mark rolled back
+    (that upload and every applied one after it), oldest first."""
+    target = db.execute("SELECT version_after FROM uploads WHERE id = ?", (upload_id,)).fetchone()
+    if target is None or target["version_after"] is None:
+        return []
+    rows = db.execute(
+        "SELECT id FROM uploads WHERE status = 'applied' AND version_after >= ? "
+        "ORDER BY version_after", (target["version_after"],)).fetchall()
+    return [r["id"] for r in rows]
+
+
+def restore_before(db, upload_id: int, *, seen_version: int, user_id: int) -> list[int]:
+    """Put the catalogue back as it was before upload_id. Returns the ids marked rolled back.
+
+    Everything is re-read inside the transaction (BEGIN IMMEDIATE), not trusted from the page.
+    """
+    with transaction(db):
+        now = utc_now_iso()
+        upload = get_upload(db, upload_id)
+        if upload is None:
+            raise CannotRestore("That upload does not exist.")
+        blocker = restore_blocker(upload)
+        if blocker:
+            raise CannotRestore(blocker)
+        if current_version(db) != seen_version:
+            raise StaleCatalogue("The catalogue changed since you opened this page. Please check it again.")
+        ids = uploads_rolled_back_by(db, upload_id)
+        db.execute("DELETE FROM parts")
+        db.execute(
+            """INSERT INTO parts (part_number, description, list_price_cents, stock, updated_at)
+               SELECT part_number, description, list_price_cents, stock, updated_at
+               FROM part_snapshots WHERE upload_id = ?""",
+            (upload_id,),
+        )
+        _bump_version(db)  # a restore is a catalogue change too, so open previews go stale
+        # >= : the target and every later applied upload (their changes are gone from the catalogue).
+        db.execute(
+            "UPDATE uploads SET status = 'rolled_back', rolled_back_by = ?, rolled_back_at = ? "
+            "WHERE status = 'applied' AND version_after >= ?",
+            (user_id, now, upload["version_after"]),
+        )
+    return ids
+
+
+def undoable_upload_id(db) -> int | None:
+    """The latest applied upload, if nothing changed after it and it can be restored; else None."""
     row = db.execute(
         "SELECT id, version_after FROM uploads WHERE status = 'applied' "
         "ORDER BY version_after DESC LIMIT 1"
     ).fetchone()
     if row is None or row["version_after"] != current_version(db):
         return None
+    if restore_blocker(get_upload(db, row["id"])) is not None:
+        return None
     return row["id"]
 
 
-def _has_snapshot(db, upload_id: int) -> bool:
-    """True if this upload saved at least one part before it ran.
+def _prune_snapshots(db, keep: int) -> int:
+    """Drop saved copies for all but the latest `keep` applied uploads. No transaction of its
+    own: apply_upload (or prune_snapshots) supplies it. Returns how many uploads were marked."""
+    cur = db.execute(
+        "UPDATE uploads SET snapshot_pruned = 1 "
+        "WHERE snapshot_pruned = 0 AND status IN ('applied', 'rolled_back') "
+        "AND id NOT IN (SELECT id FROM uploads WHERE status = 'applied' "
+        "ORDER BY version_after DESC LIMIT ?)", (keep,))
+    db.execute(
+        "DELETE FROM part_snapshots WHERE upload_id NOT IN "
+        "(SELECT id FROM uploads WHERE status = 'applied' ORDER BY version_after DESC LIMIT ?)",
+        (keep,))
+    return cur.rowcount
 
-    The very first upload (the seed import) starts from an empty catalogue, so its
-    snapshot is empty. Restoring an empty snapshot would wipe every part.
-    """
-    row = db.execute(
-        "SELECT 1 FROM part_snapshots WHERE upload_id = ? LIMIT 1", (upload_id,)
-    ).fetchone()
-    return row is not None
 
-
-def undoable_upload_id(db) -> int | None:
-    """The upload staff may undo now, or None. It must be the latest change and restorable."""
-    upload_id = _latest_apply_id(db)
-    if upload_id is not None and _has_snapshot(db, upload_id):
-        return upload_id
-    return None
+def prune_snapshots(db, keep: int) -> int:
+    with transaction(db):
+        return _prune_snapshots(db, keep)
 
 
 def last_catalogue_change(db):
@@ -260,37 +348,3 @@ def last_catalogue_change(db):
                 "who": row["rolled_back_by_name"], "filename": row["filename"], "id": row["id"]}
     return {"kind": "applied", "when": row["applied_at"],
             "who": row["applied_by_name"], "filename": row["filename"], "id": row["id"]}
-
-
-def rollback_upload(db, upload_id: int, user_id: int) -> None:
-    """Put the catalogue back as it was before this upload (single step only)."""
-    with transaction(db):
-        now = utc_now_iso()
-        # Only the newest catalogue change can be undone. If anything was applied after it,
-        # the snapshot is out of date and restoring it would wipe that later work.
-        if upload_id != _latest_apply_id(db):
-            raise CannotUndo(
-                "This upload can't be undone. Only the latest change to the catalogue can be undone."
-            )
-        # An empty snapshot means the catalogue was empty before this upload (the seed
-        # import). Restoring it would delete every part, so refuse.
-        if not _has_snapshot(db, upload_id):
-            raise CannotUndo(
-                "Undoing this upload would leave the catalogue empty, so it can't be undone. "
-                "Upload a corrected file instead."
-            )
-        db.execute("DELETE FROM parts")
-        db.execute(
-            """INSERT INTO parts (part_number, description, list_price_cents, stock, updated_at)
-               SELECT part_number, description, list_price_cents, stock, updated_at
-               FROM part_snapshots WHERE upload_id = ?""",
-            (upload_id,),
-        )
-        _bump_version(db)  # an undo is also a catalogue change, so open previews go stale
-        cur = db.execute(
-            "UPDATE uploads SET status = 'rolled_back', rolled_back_by = ?, rolled_back_at = ? "
-            "WHERE id = ? AND status = 'applied'",
-            (user_id, now, upload_id),
-        )
-        if cur.rowcount != 1:
-            raise CannotUndo("This upload can't be undone.")

@@ -285,6 +285,10 @@ h2.section-skipped::before { background: var(--muted); }
 .new { font-weight: 700; }
 .more { color: var(--muted); font-style: italic; }
 
+/* Confirm forms on the preview: the mode chosen at upload gets a thick ink border and a yellow edge. */
+.confirm-option h3 { margin: 0 0 0.5rem; }
+.confirm-chosen { border: 2px solid var(--ink); border-left: 10px solid var(--accent); }
+
 /* 12. Garages page (staff). Mobile: each garage is a stacked block. Wide: one row of columns. */
 .garage-list { list-style: none; margin: 1rem 0; padding: 0; }
 .garage-row {
