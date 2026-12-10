@@ -51,6 +51,7 @@ def prices():
         state=state,
         results=results,
         more_exist=more_exist,
+        words_ignored=parts.words_ignored(q),
         search_limit=parts.SEARCH_LIMIT,
         level_label=level.capitalize(),
         discount=discount_percent(level),

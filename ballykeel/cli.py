@@ -5,7 +5,7 @@ import click
 
 from ballykeel.core.csv_import import parse_parts_csv
 from ballykeel.data import garages, uploads, users
-from ballykeel.db import get_db, init_db
+from ballykeel.db import get_db, init_db, transaction
 
 # Demo-only logins (the README says so). Change before any real use.
 STAFF = ("counter@ballykeel.test", "Counter-Demo-2026!", "Ballykeel Counter")
@@ -19,14 +19,16 @@ GARAGES = [
 
 def seed_users_and_garages(db, hash_method=None) -> int:
     """Create the staff user and 3 demo garages with one login each. Returns the staff id."""
-    staff_id = users.create_user(
-        db, email=STAFF[0], password=STAFF[1], role="staff",
-        display_name=STAFF[2], hash_method=hash_method)
-    for code, name, town, level, email, password in GARAGES:
-        garage_id = garages.create_garage(db, account_code=code, name=name, town=town, price_level=level)
-        users.create_user(
-            db, email=email, password=password, role="garage",
-            display_name=name, garage_id=garage_id, hash_method=hash_method)
+    # One transaction: if any insert fails, none of the demo data is kept.
+    with transaction(db):
+        staff_id = users.create_user(
+            db, email=STAFF[0], password=STAFF[1], role="staff",
+            display_name=STAFF[2], hash_method=hash_method)
+        for code, name, town, level, email, password in GARAGES:
+            garage_id = garages.create_garage(db, account_code=code, name=name, town=town, price_level=level)
+            users.create_user(
+                db, email=email, password=password, role="garage",
+                display_name=name, garage_id=garage_id, hash_method=hash_method)
     return staff_id
 
 

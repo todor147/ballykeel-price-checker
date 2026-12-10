@@ -26,6 +26,11 @@ def normalise_query(query: str) -> str:
     return " ".join((query or "").split())[:MAX_QUERY_LENGTH]
 
 
+def words_ignored(query: str) -> bool:
+    """True when the query has more words than search_parts will use."""
+    return len(normalise_query(query).split(" ")) > MAX_TERMS
+
+
 def _like_escape(text: str) -> str:
     # In LIKE, % and _ are wildcards. Put a backslash in front of them (and of the
     # backslash itself) so a customer typing "50%" searches for a literal percent sign.

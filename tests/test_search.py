@@ -73,3 +73,12 @@ def test_s8_stock_text(client):
     assert "22 in stock" in html
     html = page(client, "WPR-2400")
     assert "Out of stock" in html
+
+
+def test_s9_page_says_when_words_are_ignored(app, client):
+    five = page(client, "brake pads front ford focus")
+    six = page(client, "brake pads front ford focus extra")
+    assert "Only the first 5 words were used." not in five
+    assert "Only the first 5 words were used." in six
+    assert parts.words_ignored("a b c d e f") is True
+    assert parts.words_ignored("a b c d e") is False

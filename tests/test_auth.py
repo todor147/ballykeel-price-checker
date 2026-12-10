@@ -70,3 +70,34 @@ def test_a6_security_headers(client):
 
     login(client, *SILVER_LOGIN)
     assert client.get("/prices").headers["Cache-Control"] == "no-store"
+
+
+def test_seed_users_and_garages_is_all_or_nothing(tmp_path):
+    """If one insert fails halfway, no demo user or garage is left behind."""
+    import sqlite3
+    from unittest import mock
+    from ballykeel import cli
+    from ballykeel.db import get_db
+    from ballykeel import create_app
+    app = create_app({"TESTING": True, "DATABASE": str(tmp_path / "t.db"), "SECRET_KEY": "x",
+                      "PASSWORD_HASH_METHOD": "pbkdf2:sha256:1000"})
+    with app.app_context():
+        from ballykeel.db import init_db
+        init_db()
+        db = get_db()
+        real = cli.users.create_user
+        calls = {"n": 0}
+
+        def flaky(*a, **kw):
+            calls["n"] += 1
+            if calls["n"] == 3:
+                raise sqlite3.IntegrityError("boom")
+            return real(*a, **kw)
+
+        with mock.patch.object(cli.users, "create_user", flaky):
+            try:
+                cli.seed_users_and_garages(db, "pbkdf2:sha256:1000")
+            except sqlite3.IntegrityError:
+                pass
+        assert db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM garages").fetchone()[0] == 0
