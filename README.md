@@ -57,7 +57,7 @@ Start the app, then open http://127.0.0.1:5000/ in a browser:
 flask --app ballykeel run --debug
 ```
 
-Run the tests (141 pass):
+Run the tests (142 pass):
 
 ```powershell
 python -m pytest
@@ -74,6 +74,7 @@ python -m pytest
 Example:
 
 ```powershell
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\ballykeel"
 $env:BALLYKEEL_DATABASE = "$env:LOCALAPPDATA\ballykeel\ballykeel.sqlite"
 ```
 

@@ -187,6 +187,14 @@ def _read_header(reader, notes: list[str]) -> dict[str, int]:
     return {n: i for i, n in enumerate(names) if n}
 
 
+class _Entry(NamedTuple):
+    """One checked row: row is a PartRow, or None when the row is invalid (reason says why)."""
+    line_no: int
+    pn: str
+    row: PartRow | None
+    reason: str
+
+
 def parse_parts_csv(data: bytes) -> ParseResult:
     """Parse and validate a parts CSV. Raises CsvFileError for file-level problems."""
     notes: list[str] = []
@@ -232,14 +240,6 @@ def parse_parts_csv(data: bytes) -> ParseResult:
 
     return ParseResult(rows=rows, skipped=skipped, notes=notes,
                        data_rows=data_rows, blank_rows=blank_rows)
-
-
-class _Entry(NamedTuple):
-    """One checked row: row is a PartRow, or None when the row is invalid (reason says why)."""
-    line_no: int
-    pn: str
-    row: PartRow | None
-    reason: str
 
 
 def _validate_row(line_no, fields, columns, header_len):

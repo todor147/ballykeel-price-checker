@@ -80,5 +80,9 @@ def test_s9_page_says_when_words_are_ignored(app, client):
     six = page(client, "brake pads front ford focus extra")
     assert "Only the first 5 words were used." not in five
     assert "Only the first 5 words were used." in six
+    # The notice also shows when nothing matches.
+    none = page(client, "zzz yyy xxx www vvv uuu")
+    assert "No parts match" in none
+    assert "Only the first 5 words were used." in none
     assert parts.words_ignored("a b c d e f") is True
     assert parts.words_ignored("a b c d e") is False

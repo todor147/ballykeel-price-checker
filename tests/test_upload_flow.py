@@ -173,6 +173,28 @@ def test_u6_stale_preview_is_rejected(app, staff):
     assert catalogue(app) == after_b
 
 
+def test_u6d_change_while_preview_is_built_makes_it_stale(app, staff, monkeypatch):
+    """The page reads the version before the diff, so a change in between is caught."""
+    a = stage(staff)
+    real = uploads.diff_for_upload
+
+    def diff_after_another_change(db, upload_id):
+        # Another member of staff changes the catalogue while this page is being built.
+        with app.app_context():
+            other = get_db()
+            uploads._bump_version(other)
+        return real(db, upload_id)
+
+    monkeypatch.setattr(uploads, "diff_for_upload", diff_after_another_change)
+    page = text_of(staff.get(f"/staff/uploads/{a}"))
+    seen = int(re.search(r'name="seen_version" value="(\d+)"', page).group(1))
+    monkeypatch.undo()
+
+    resp = confirm(staff, app, a, seen_version=seen)
+    assert "The catalogue changed since you opened this preview" in text_of(resp)
+    assert status(app, a) == "pending"
+
+
 def test_u6b_undo_makes_an_open_preview_stale(app, staff):
     b = stage(staff)
     confirm(staff, app, b)

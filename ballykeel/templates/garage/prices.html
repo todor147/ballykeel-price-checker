@@ -10,16 +10,21 @@
   <button type="submit" class="btn btn-primary">Search</button>
 </form>
 
+{% macro words_notice() %}
+  {% if words_ignored %}
+    <p class="hint">Only the first {{ max_terms }} words were used.</p>
+  {% endif %}
+{% endmacro %}
+
 {% if state == 'hint' %}
   <p class="empty">Search by part number or description, e.g. BRK-1042 or brake pads focus</p>
 {% elif state == 'short' %}
   <p class="empty">Type at least 2 characters</p>
 {% elif state == 'none' %}
+  {{ words_notice() }}
   <p class="empty">No parts match '{{ q }}'. Phone the counter if you need help.</p>
 {% else %}
-  {% if words_ignored %}
-    <p class="hint">Only the first 5 words were used.</p>
-  {% endif %}
+  {{ words_notice() }}
   <div class="results-head" aria-hidden="true">
     <span>Part no</span><span>Description</span><span>Stock</span><span>List</span><span>Your price</span>
   </div>

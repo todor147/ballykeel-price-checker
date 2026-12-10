@@ -23,8 +23,8 @@ CREATE TABLE users (
   role           TEXT NOT NULL CHECK (role IN ('staff','garage')),
   display_name   TEXT NOT NULL,
   garage_id      INTEGER REFERENCES garages(id),
-  failed_logins  INTEGER NOT NULL DEFAULT 0,    -- used by stretch S1
-  locked_until   TEXT,                          -- used by stretch S1
+  failed_logins  INTEGER NOT NULL DEFAULT 0,    -- reserved for lockout (S1), not built yet
+  locked_until   TEXT,                          -- reserved for lockout (S1), not built yet
   CHECK ((role = 'garage' AND garage_id IS NOT NULL) OR
          (role = 'staff'  AND garage_id IS NULL))
 );

@@ -225,8 +225,9 @@ def undoable_upload_id(db) -> int | None:
 def last_catalogue_change(db):
     """Latest apply or undo as a dict (kind, when, who, filename, id), or None.
 
-    An undone upload counts from its undo time, otherwise from its apply time. The id
-    breaks ties, so an apply and undo in the same second report the undo.
+    An undone upload counts from its undo time (COALESCE picks rolled_back_at), otherwise
+    from its apply time. Ties within one second between different uploads fall back to the
+    higher id, which is good enough for a display line.
     """
     row = db.execute(
         _UPLOAD_SELECT + " WHERE up.status IN ('applied', 'rolled_back') "
