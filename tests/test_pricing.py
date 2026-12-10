@@ -84,3 +84,16 @@ def test_p9_parse_rates_order_and_bounds():
     assert errors == ["Silver must be at least Bronze, and Gold at least Silver."]
     assert parse_rates(form("12", "12", "12"))[1] == []  # equal is allowed
     assert parse_rates(form("0", "25", "50")) == ({"bronze": 0, "silver": 25, "gold": 50}, [])
+
+
+@pytest.mark.parametrize("bad", ["\u0661\u0662", "\uff11\uff12", "\u0665"])
+def test_p9_parse_rates_refuses_unicode_digits(bad):
+    # int() would accept these, so the check must be ASCII only (VA2).
+    assert parse_rates(form(silver=bad))[1] == ["Silver: enter a whole number from 0 to 50."]
+
+
+@pytest.mark.parametrize("field", ["bronze", "gold"])
+@pytest.mark.parametrize("bad", ["", "abc", "12.5", "-1", "51"])
+def test_p9_parse_rates_bad_bronze_and_gold(field, bad):
+    _rates, errors = parse_rates(form(**{field: bad}))
+    assert errors == [f"{field.capitalize()}: enter a whole number from 0 to 50."]

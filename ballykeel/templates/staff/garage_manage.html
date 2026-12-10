@@ -18,6 +18,12 @@
     {% if acct.must_change_password %}<span class="hint">Must change password at next login.</span>{% endif %}
   </p>
   <div class="action-row">
+    {% if show_unlock %}
+    <form method="post" action="{{ url_for('staff_garages.garage_unlock', garage_id=acct.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-primary">Unlock</button>
+    </form>
+    {% endif %}
     {% if acct.is_active %}
     <form method="post" action="{{ url_for('staff_garages.garage_disable', garage_id=acct.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -27,12 +33,6 @@
     <form method="post" action="{{ url_for('staff_garages.garage_enable', garage_id=acct.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="btn btn-primary">Turn login on</button>
-    </form>
-    {% endif %}
-    {% if show_unlock %}
-    <form method="post" action="{{ url_for('staff_garages.garage_unlock', garage_id=acct.id) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-secondary">Unlock</button>
     </form>
     {% endif %}
   </div>

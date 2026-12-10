@@ -147,16 +147,20 @@ def garage_details(garage_id):
 @bp.post("/<int:garage_id>/disable")
 def garage_disable(garage_id):
     acct = _get_account_or_404(garage_id)
-    accounts.set_login_active(get_db(), garage_id, False, g.user["id"])
-    flash(f"Login turned off for {acct['name']}. They are logged out on their next click.", "success")
+    if accounts.set_login_active(get_db(), garage_id, False, g.user["id"]):
+        flash(f"Login turned off for {acct['name']}. They are logged out on their next click.", "success")
+    else:
+        flash("No change", "info")
     return redirect(url_for("staff_garages.garage_manage", garage_id=garage_id))
 
 
 @bp.post("/<int:garage_id>/enable")
 def garage_enable(garage_id):
     acct = _get_account_or_404(garage_id)
-    accounts.set_login_active(get_db(), garage_id, True, g.user["id"])
-    flash(f"Login turned on for {acct['name']}.", "success")
+    if accounts.set_login_active(get_db(), garage_id, True, g.user["id"]):
+        flash(f"Login turned on for {acct['name']}.", "success")
+    else:
+        flash("No change", "info")
     return redirect(url_for("staff_garages.garage_manage", garage_id=garage_id))
 
 

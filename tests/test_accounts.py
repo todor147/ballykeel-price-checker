@@ -56,7 +56,7 @@ def test_c1_create_garage_shows_temp_password_once(app, staff):
     assert "It is shown only once." in text
     page = staff.get("/staff/garages").get_data(as_text=True)
     assert "kerry@garage.test" in page and "Kerry Kars" in page
-    assert "Must change password" in page and "Active" in page
+    assert re.search(r"Active\s*<span class=\"hint\">Must change password</span>", page)
     assert pw not in page
     ev = events(app)
     assert len(ev) == 1 and ev[0]["action"] == "created"
@@ -122,7 +122,7 @@ def test_e1_edit_details(app, staff):
     other = app.test_client()
     assert login(other, *BRONZE_LOGIN).status_code == 401
     assert login(other, "new@garage.test", BRONZE_LOGIN[1]).status_code == 302
-    assert "Murphy Autos" in other.get("/prices").get_data(as_text=True)
+    assert '<span class="user-name">Murphy Autos</span>' in other.get("/prices").get_data(as_text=True)
     assert q(app, "SELECT display_name FROM users WHERE garage_id = ?", MURPHYS)[0][0] == "Murphy Autos"
 
 
@@ -297,3 +297,84 @@ def test_temp_password_page_is_no_store(staff):
 def test_level_route_still_works_at_the_new_blueprint(app, staff):
     resp = staff.post(f"/staff/garages/{MURPHYS}/level", data={"level": "gold"}, follow_redirects=True)
     assert "moved from Bronze to Gold" in resp.get_data(as_text=True)
+
+
+# ---------- fix round A/B ----------
+
+def test_vb1_garage_with_no_login_shows_no_login_and_no_none(app, staff):
+    with app.app_context():
+        db = get_db()
+        db.execute("INSERT INTO garages (account_code, name, town, price_level) VALUES ('BK-9999', 'Ghost Garage', 'Nowhere', 'bronze')")
+        gid = db.execute("SELECT id FROM garages WHERE account_code = 'BK-9999'").fetchone()[0]
+    page = staff.get("/staff/garages").get_data(as_text=True)
+    ghost = page.split("Ghost Garage")[1].split("</li>")[0]
+    assert "No login" in ghost and "None" not in ghost and "Disabled" not in ghost
+    assert f"/staff/garages/{gid}\"" not in page  # no Manage link that would 404
+    assert staff.get(f"/staff/garages/{gid}").status_code == 404
+
+
+def test_vb2_race_past_the_email_pre_check_is_a_message_not_a_500(app, staff, monkeypatch):
+    from ballykeel.data import accounts as data_accounts
+    monkeypatch.setattr(data_accounts, "_email_taken", lambda *a, **k: False)
+    before = counts(app)
+    resp = create(staff, email=BRONZE_LOGIN[0])
+    assert resp.status_code == 400
+    assert f"Email {BRONZE_LOGIN[0]} is already used by another login." in resp.get_data(as_text=True)
+    assert counts(app) == before
+    resp = staff.post(f"/staff/garages/{OBRIEN}/details",
+                      data={"name": "O'Brien", "town": "x", "email": BRONZE_LOGIN[0]})
+    assert resp.status_code == 400
+    assert "is already used by another login." in resp.get_data(as_text=True)
+    assert q(app, "SELECT email FROM users WHERE garage_id = ?", OBRIEN)[0][0] == SILVER_LOGIN[0]
+
+
+def test_vb3_repeat_disable_and_enable_say_no_change(app, staff):
+    staff.post(f"/staff/garages/{MURPHYS}/disable", follow_redirects=True)  # shows the first flash
+    again = staff.post(f"/staff/garages/{MURPHYS}/disable", follow_redirects=True).get_data(as_text=True)
+    assert "No change" in again and "Login turned off for" not in again
+    staff.post(f"/staff/garages/{MURPHYS}/enable", follow_redirects=True)
+    again = staff.post(f"/staff/garages/{MURPHYS}/enable", follow_redirects=True).get_data(as_text=True)
+    assert "No change" in again and "Login turned on for" not in again
+    assert [e["action"] for e in events(app)] == ["disabled", "enabled"]
+
+
+def test_lb1_unlock_comes_before_turn_login_off(app, staff):
+    lock(app.test_client())
+    text = staff.get(f"/staff/garages/{OBRIEN}").get_data(as_text=True)
+    assert text.index(">Unlock<") < text.index(">Turn login off<")
+
+
+def test_vb6_temp_password_page_matches_the_plan_wording(staff):
+    text = reset(staff).get_data(as_text=True)
+    assert re.search(r'<p class="temp-password">Temporary password for obrien@garage.test: <code>[^<]+</code></p>', text)
+    assert "It is shown only once. Give it to O&#39;Brien Motors. They must choose a new password when they log in." in text
+
+
+def test_vb5_empty_town_on_create_and_edit(app, staff):
+    assert create(staff, town="").status_code == 200
+    assert q(app, "SELECT town FROM garages WHERE account_code = 'BK-1004'")[0][0] == ""
+    resp = staff.post(f"/staff/garages/{MURPHYS}/details",
+                      data={"name": "Murphy's Garage", "town": "", "email": BRONZE_LOGIN[0]})
+    assert resp.status_code == 302
+    assert q(app, "SELECT town FROM garages WHERE id = ?", MURPHYS)[0][0] == ""
+
+
+def test_vb5_unlock_when_failed_logins_but_not_locked(app, staff):
+    garage = app.test_client()
+    for _ in range(3):
+        login(garage, SILVER_LOGIN[0], "wrong-password")
+    assert q(app, "SELECT failed_logins FROM users WHERE garage_id = ?", OBRIEN)[0][0] == 3
+    assert "Unlock" in staff.get(f"/staff/garages/{OBRIEN}").get_data(as_text=True)
+    resp = staff.post(f"/staff/garages/{OBRIEN}/unlock", follow_redirects=True)
+    assert "can log in again." in resp.get_data(as_text=True)
+    assert q(app, "SELECT failed_logins FROM users WHERE garage_id = ?", OBRIEN)[0][0] == 0
+    assert [e["action"] for e in events(app)] == ["unlocked"]
+
+
+def test_email_change_does_not_end_the_garages_session(app, staff):
+    """Decision: the session is tied to the user id, not the email (see BUILD_LOG)."""
+    garage = app.test_client()
+    login(garage, *BRONZE_LOGIN)
+    staff.post(f"/staff/garages/{MURPHYS}/details",
+               data={"name": "Murphy's Garage", "town": "Cork", "email": "other@garage.test"})
+    assert garage.get("/prices").status_code == 200

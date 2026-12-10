@@ -25,7 +25,23 @@
   <p class="empty">No parts match '{{ q }}'.</p>
 {% else %}
   {{ words_notice() }}
-  <div class="table-wrap">
+  {# Two layouts of the same results. style.css shows the cards on phones and the table from 48rem,
+     and display:none also hides the other one from screen readers, so nothing is read twice. #}
+  <ul class="part-cards">
+    {% for r in results %}
+    <li class="part-card">
+      <span class="pn part-card-pn">{{ r.part_number }}</span>
+      <span class="part-card-desc">{{ r.description }}</span>
+      <span class="part-card-meta">{{ r.stock_text }}. List {{ r.list_price }}</span>
+      <dl class="part-card-prices">
+        {% for h in level_headings %}
+        <div><dt>{{ h }}</dt><dd>{{ r.level_prices[loop.index0] }}</dd></div>
+        {% endfor %}
+      </dl>
+    </li>
+    {% endfor %}
+  </ul>
+  <div class="table-wrap part-table">
     <table class="data-table data-table-wide">
       <thead>
         <tr>

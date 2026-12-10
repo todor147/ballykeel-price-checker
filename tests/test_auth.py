@@ -44,7 +44,8 @@ def test_a2_unknown_email_still_checks_a_password_against_the_dummy_hash(client,
     monkeypatch.setattr(auth, "check_password_hash", recording_check)
 
     login(client, "nobody@garage.test", "not-the-password")
-    assert calls == [auth.DUMMY_HASH]
+    with client.application.app_context():
+        assert calls == [auth.dummy_hash()]
 
 
 def test_a3_logout_clears_session(client):
@@ -213,3 +214,31 @@ def test_a7h_unknown_emails_write_nothing(app, client, clock):
     with app.app_context():
         after = [tuple(r) for r in get_db().execute("SELECT * FROM users ORDER BY id")]
     assert before == after
+
+
+def test_login_email_is_trimmed_and_case_insensitive(client):
+    assert login(client, "  OBrien@Garage.TEST ", SILVER_LOGIN[1]).status_code == 302
+
+
+def test_vb4_dummy_hash_uses_the_configured_method(make_app):
+    app = make_app(PASSWORD_HASH_METHOD="pbkdf2:sha256:2000")
+    with app.app_context():
+        first = auth.dummy_hash()
+        assert first.startswith("pbkdf2:sha256:2000$")
+        assert auth.dummy_hash() == first  # computed once per app
+
+
+def test_a7f_wrong_password_and_unknown_email_each_check_one_hash(app, client, clock, monkeypatch):
+    calls = []
+    real_check = auth.check_password_hash
+
+    def recording(hash_value, password):
+        calls.append(hash_value)
+        return real_check(hash_value, password)
+    monkeypatch.setattr(auth, "check_password_hash", recording)
+    login(client, OBRIEN, "wrong-password")
+    assert calls == [row(app)["password_hash"]]
+    calls.clear()
+    login(client, "nobody@garage.test", "wrong-password")
+    with app.app_context():
+        assert calls == [auth.dummy_hash()]

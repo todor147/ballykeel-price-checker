@@ -65,7 +65,8 @@ def search_parts(db, query: str, limit: int = SEARCH_LIMIT):
         clauses = ["part_number LIKE ? ESCAPE '\\'", "description LIKE ? ESCAPE '\\'"]
         params += [pattern, pattern]
         squashed = squash(term)
-        if squashed:  # squash first, then escape
+        # Squash first, then escape. One character is too little: "b-" would match every B.
+        if len(squashed) >= MIN_QUERY_LENGTH:
             clauses.append(_SQUASHED_PN + " LIKE ? ESCAPE '\\'")
             params.append(f"%{_like_escape(squashed)}%")
         where.append("(" + " OR ".join(clauses) + ")")

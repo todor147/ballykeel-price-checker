@@ -10,7 +10,7 @@ DEFAULT_RATES = {"bronze": 10, "silver": 15, "gold": 20}
 MIN_RATE, MAX_RATE = 0, 50
 VAT_PERCENT = 23  # Irish standard rate
 
-_WHOLE_NUMBER = re.compile(r"^\d{1,2}$")
+_WHOLE_NUMBER = re.compile(r"^[0-9]{1,2}$")
 
 
 def _round_half_up(value: Decimal) -> int:

@@ -36,11 +36,11 @@
   <nav class="staff-nav" aria-label="Staff">
     <div class="staff-nav-inner">
     <a href="{{ url_for('staff.dashboard') }}"{% if request.endpoint == 'staff.dashboard' %} aria-current="page"{% endif %}>Dashboard</a>
-    <a href="{{ url_for('staff.upload_form') }}"{% if request.endpoint == 'staff.upload_form' %} aria-current="page"{% endif %}>Upload</a>
+    <a href="{{ url_for('staff.upload_form') }}"{% if request.endpoint in ('staff.upload_form', 'staff.upload_post') %} aria-current="page"{% endif %}>Upload</a>
     <a href="{{ url_for('staff.upload_history') }}"{% if request.endpoint == 'staff.upload_history' %} aria-current="page"{% endif %}>History</a>
     <a href="{{ url_for('staff_garages.garages_page') }}"{% if request.blueprint == 'staff_garages' %} aria-current="page"{% endif %}>Garages</a>
     <a href="{{ url_for('staff.parts_page') }}"{% if request.endpoint == 'staff.parts_page' %} aria-current="page"{% endif %}>Parts</a>
-    <a href="{{ url_for('staff.rates_page') }}"{% if request.endpoint == 'staff.rates_page' %} aria-current="page"{% endif %}>Rates</a>
+    <a href="{{ url_for('staff.rates_page') }}"{% if request.endpoint in ('staff.rates_page', 'staff.rates_save') %} aria-current="page"{% endif %}>Rates</a>
     </div>
   </nav>
   {% endif %}

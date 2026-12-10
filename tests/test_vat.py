@@ -63,3 +63,17 @@ def test_v6_unknown_vat_value_means_ex_vat(client):
     login(client, *SILVER_LOGIN)
     html = prices(client, "q=BRK-1042&vat=yes")
     assert "€41.23" in html and "inc VAT" not in html.replace("Inc VAT", "")
+
+
+def test_va4_upper_case_vat_value_means_ex_vat(client):
+    login(client, *SILVER_LOGIN)
+    html = prices(client, "q=BRK-1042&vat=INC")
+    assert "€41.23" in html and "€50.71" not in html and "Prices ex VAT" in html
+
+
+def test_la3_toggle_omits_an_empty_query(client):
+    login(client, *SILVER_LOGIN)
+    html = client.get("/prices").get_data(as_text=True)
+    toggle = re.findall(r'<p class="vat-toggle">(.*?)</p>', html, re.S)[0]
+    assert "q=" not in toggle
+    assert 'href="/prices"' in toggle and 'href="/prices?vat=inc"' in toggle

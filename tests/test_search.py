@@ -107,3 +107,21 @@ def test_s10c_descriptions_are_matched_as_typed(app):
 
 def test_s10d_only_separators_finds_nothing(app):
     assert part_numbers(app, "--") == []
+
+
+def test_va1_trailing_separator_does_not_squash_to_one_letter(app):
+    # "b-" squashes to "b", which would match every part number containing B.
+    with app.app_context():
+        insert_part(get_db(), "XB-5", "Thing", 100, 1)
+        insert_part(get_db(), "ABC-7", "Has b- inside", 100, 1)
+    assert sorted(part_numbers(app, "b-")) == ["ABC-7", "XB-5"]  # only literal "b-" matches
+
+def test_va3_escape_happens_after_squash(app):
+    with app.app_context():
+        db = get_db()
+        for pn in ("AB_C-1", "PCT%-9", "ABXC1"):
+            insert_part(db, pn, "Odd", 100, 1)
+    assert part_numbers(app, "ab_c1") == ["AB_C-1"]
+    assert part_numbers(app, "_c1") == ["AB_C-1"]
+    assert part_numbers(app, "pct%9") == ["PCT%-9"]
+    assert "ABXC1" not in part_numbers(app, "a_c1")

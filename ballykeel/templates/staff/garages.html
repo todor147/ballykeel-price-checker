@@ -11,14 +11,15 @@
     <div class="garage-info">
       <span class="garage-name">{{ gar.name }}</span>
       <span class="garage-meta"><span class="code">{{ gar.account_code }}</span>, {{ gar.town }}</span>
-      <span class="garage-meta">{{ gar.email }}</span>
+      {% if gar.status != 'none' %}<span class="garage-meta">{{ gar.email }}</span>{% endif %}
       <span class="garage-meta">
-        {% if gar.status == 'disabled' %}<span class="status-disabled">Disabled</span>
+        {% if gar.status == 'none' %}<span class="status-disabled">No login</span>
+        {% elif gar.status == 'disabled' %}<span class="status-disabled">Disabled</span>
         {% elif gar.status == 'locked' %}<span class="status-locked">Locked until {{ gar.locked_until | dublin_time }}</span>
         {% else %}Active{% endif %}
         {% if gar.must_change_password %}<span class="hint">Must change password</span>{% endif %}
       </span>
-      <a href="{{ url_for('staff_garages.garage_manage', garage_id=gar.id) }}">Manage<span class="visually-hidden"> {{ gar.name }}</span></a>
+      {% if gar.status != 'none' %}<a href="{{ url_for('staff_garages.garage_manage', garage_id=gar.id) }}">Manage<span class="visually-hidden"> {{ gar.name }}</span></a>{% endif %}
     </div>
     <span class="badge badge-{{ gar.price_level }}">{{ gar.price_level | capitalize }}</span>
     <form method="post" action="{{ url_for('staff_garages.change_garage_level', garage_id=gar.id) }}" class="level-form">

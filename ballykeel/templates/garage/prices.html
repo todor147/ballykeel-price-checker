@@ -4,8 +4,8 @@
 <h1 class="page-title">Find a part</h1>
 <p class="lede">{{ g.user.garage_name }}, account {{ g.user.account_code }}. {{ level_label }} account: {{ discount }}% off list. {% if inc_vat %}Prices include VAT at {{ vat_percent }}%.{% else %}Prices ex VAT.{% endif %}</p>
 <p class="vat-toggle">
-  <a href="{{ url_for('garage.prices', q=q) }}"{% if not inc_vat %} aria-current="true"{% endif %}>Ex VAT</a>
-  <a href="{{ url_for('garage.prices', q=q, vat='inc') }}"{% if inc_vat %} aria-current="true"{% endif %}>Inc VAT</a>
+  <a href="{{ url_for('garage.prices', q=q or None) }}"{% if not inc_vat %} aria-current="true"{% endif %}>Ex VAT</a>
+  <a href="{{ url_for('garage.prices', q=q or None, vat='inc') }}"{% if inc_vat %} aria-current="true"{% endif %}>Inc VAT</a>
 </p>
 
 <form method="get" action="{{ url_for('garage.prices') }}" class="search-form" role="search">

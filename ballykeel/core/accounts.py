@@ -30,7 +30,9 @@ def lock_expiry(now: datetime) -> str:
 
 
 def account_status(is_active, locked_until: str | None, now: datetime) -> str:
-    """'disabled' beats 'locked' beats 'active'."""
+    """'none' (no login at all) beats 'disabled' beats 'locked' beats 'active'."""
+    if is_active is None:  # a garage with no users row (LEFT JOIN gave NULL)
+        return "none"
     if not is_active:
         return "disabled"
     if is_locked(locked_until, now):

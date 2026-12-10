@@ -369,3 +369,32 @@ h2.section-skipped::before { background: var(--muted); }
 .action-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .action-row form { margin: 0; }
 .garage-info a { display: inline-block; padding: 0.6rem 0; font-weight: 600; }
+
+/* 16. Staff parts results. Phones: one card per part. From 48rem: the table instead.
+   display:none removes the hidden layout from screen readers too, so nothing is read twice. */
+.part-cards { list-style: none; margin: 1rem 0; padding: 0; }
+.part-table { display: none; }
+.part-card {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.part-card-pn { font-weight: 700; }
+.part-card-meta { color: var(--muted); font-size: 0.9375rem; }
+.part-card-prices { margin: 0.25rem 0 0; }
+.part-card-prices div {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.25rem 0;
+  border-top: 1px solid var(--line);
+}
+.part-card-prices dt { color: var(--muted); }
+.part-card-prices dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (min-width: 48rem) {
+  .part-cards { display: none; }
+  .part-table { display: block; }
+}

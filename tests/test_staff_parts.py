@@ -26,3 +26,29 @@ def test_sp3_short_and_no_match_states(client):
     assert "Type at least 2 characters" in page(client, "a")
     assert "Search by part number or description" in page(client, "")
     assert "No parts match 'zzzz'" in page(client, "zzzz")
+
+
+def test_la1_cards_on_phones_and_table_on_wide_screens(client):
+    """LA1: both layouts are in the page; the stylesheet shows one and display:none hides the other."""
+    login(client, *STAFF_LOGIN)
+    html = page(client, "brk1042")
+    assert '<ul class="part-cards">' in html and 'class="table-wrap part-table"' in html
+    card = html.split('<ul class="part-cards">')[1].split("</ul>")[0]
+    for text in ("BRK-1042", "22 in stock", "List €48.50", "Bronze (10%)", "€43.65", "Gold (20%)", "€38.80"):
+        assert text in card, text
+    from pathlib import Path
+    css = (Path(__file__).parents[1] / "ballykeel" / "static" / "css" / "style.css").read_text(encoding="utf-8")
+    assert ".part-table { display: none; }" in css
+    wide = css.split("@media (min-width: 48rem) {\n  .part-cards { display: none; }")[1]
+    assert ".part-table { display: block; }" in wide.split("\n}")[0]
+
+
+def test_va4_vat_note_and_escaping_on_staff_parts(app, client):
+    from ballykeel.db import get_db
+    from conftest import insert_part
+    with app.app_context():
+        insert_part(get_db(), "XSS-1", "<b>bold</b> & co", 100, 1)
+    login(client, *STAFF_LOGIN)
+    html = page(client, "xss")
+    assert "&lt;b&gt;bold&lt;/b&gt; &amp; co" in html and "<b>bold</b>" not in html
+    assert "No parts match '&lt;script&gt;'" in page(client, "<script>")

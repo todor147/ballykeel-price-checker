@@ -1,7 +1,7 @@
 """Login, logout, home redirect, and the role guards the other blueprints use."""
-from flask import (Blueprint, abort, flash, g, redirect, render_template,
+from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
                    request, session, url_for)
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import check_password_hash
 
 from ballykeel import timefmt
 from ballykeel.core.accounts import is_locked
@@ -10,10 +10,18 @@ from ballykeel.db import get_db
 
 bp = Blueprint("auth", __name__)
 
-# Computed once at import. When the email is unknown we still check a password
-# against this, so "no such user" takes about as long as "wrong password" and
-# an attacker cannot tell which emails exist by timing the response.
-DUMMY_HASH = generate_password_hash("not-a-real-password")
+def dummy_hash() -> str:
+    """A hash made with the configured method, computed once per app.
+
+    When the email is unknown we still check a password against this, so "no such user"
+    takes about as long as "wrong password" and an attacker cannot tell which emails
+    exist by timing the response. It must use the same method as real hashes.
+    """
+    cache = current_app.extensions
+    if "dummy_hash" not in cache:
+        cache["dummy_hash"] = users.hash_password(
+            "not-a-real-password", current_app.config["PASSWORD_HASH_METHOD"])
+    return cache["dummy_hash"]
 
 GENERIC_LOGIN_ERROR = "Email or password is incorrect."
 
@@ -91,7 +99,7 @@ def login():
     user = users.get_by_email(db, email)
     ok = False
     if user is None:
-        check_password_hash(DUMMY_HASH, password)  # burn the same time, ignore the result
+        check_password_hash(dummy_hash(), password)  # burn the same time, ignore the result
     elif is_locked(user["locked_until"], now):
         # Still run the real check so a locked account takes as long as any other,
         # but ignore the result. The attempt is not counted and the lock is not extended.

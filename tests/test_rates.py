@@ -100,3 +100,24 @@ def test_r8_failed_update_changes_nothing(app):
             rates.update_rates(db, {"bronze": 11, "silver": 99, "gold": 20}, 1)
         assert rates.get_rates(db) == DEFAULT_RATES
         assert db.execute("SELECT COUNT(*) FROM rate_changes").fetchone()[0] == 0
+
+
+def test_la2_rates_link_is_current_after_a_validation_error(staff):
+    resp = staff.post("/staff/rates", data={"bronze": "x", "silver": "15", "gold": "20"})
+    assert resp.status_code == 400
+    html = resp.get_data(as_text=True)
+    assert 'href="/staff/rates" aria-current="page"' in html
+    assert html.count('aria-current="page"') == 1
+
+
+def test_la2_upload_link_is_current_after_a_failed_upload(staff):
+    resp = staff.post("/staff/upload", data={"mode": "merge"})
+    html = resp.get_data(as_text=True)
+    assert 'href="/staff/upload" aria-current="page"' in html
+
+
+def test_va4_r3_changed_at_is_iso_utc(app, staff):
+    from datetime import datetime, timedelta
+    post_rates(staff, silver="17")
+    stamp = datetime.fromisoformat(audit(app)[0]["changed_at"])
+    assert stamp.utcoffset() == timedelta(0)
