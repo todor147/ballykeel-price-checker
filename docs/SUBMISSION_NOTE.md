@@ -16,7 +16,7 @@ A local web app for Ballykeel Motor Factors, in Python, Flask and SQLite. Staff 
 
 ## One real AI mistake, and how it was caught
 
-The CSV parser was written without strict quote handling. A single unterminated quote in a file swallowed every later row into one record, and those rows vanished without being reported. In replace mode those parts would have been deleted from the catalogue. The plan, the code and 73 passing tests all missed it. A separate validator agent found it by hand-testing malformed files. It was fixed with `strict=True`, so a broken quote now rejects the whole file with the line number, and added a regression test. The planner also got the expected sample counts wrong (2 changed and 4 skipped, instead of 0 new, 3 changed, 1 unchanged and 3 skipped). Claude caught it when checking the planner's figures against the files row by row, before the build started.
+The CSV parser was written without strict quote handling. A single unterminated quote in a file swallowed every later row into one record, and those rows vanished without being reported. In replace mode those parts would have been deleted from the catalogue. The plan, the code and 73 passing tests all missed it. A separate validator agent found it by hand-testing malformed files. It was fixed with `strict=True`, so a broken quote now rejects the whole file with the line number, and a regression test now guards it. The planner also got the expected sample counts wrong (2 changed and 4 skipped, instead of 0 new, 3 changed, 1 unchanged and 3 skipped). Claude caught it when checking the planner's figures against the files row by row, before the build started.
 
 ## Key prompts
 
