@@ -129,7 +129,7 @@ Other files: `ballykeel/schema.sql`, `ballykeel/cli.py` (the `init-db` and `seed
 
 ## Design decisions
 
-The full list of 20, with reasons, is in section 11 of [PLAN.md](PLAN.md). The main ones:
+The 20 original decisions, with reasons, are in section 11 of [PLAN.md](PLAN.md); decision 21 is in [BUILD_LOG.md](BUILD_LOG.md). The main ones:
 
 - Money is stored as integer cents and the discount is worked out with `Decimal`, rounded half up, per unit price. No floats.
 - Discount rates are in code, not the database, so there is one tested source of truth.

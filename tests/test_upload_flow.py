@@ -186,6 +186,15 @@ def test_u5_confirm_message_offers_undo_only_when_it_is_possible(app, staff):
     resp = confirm(staff, app, upload_id)
     assert "You can undo this from the dashboard." in text_of(resp)
 
+    # Negative case: the catalogue was empty before this upload, so Undo is not offered.
+    with app.app_context():
+        with transaction(get_db()) as db:
+            db.execute("DELETE FROM parts")
+    upload_id = stage(staff)
+    resp = confirm(staff, app, upload_id, ack=True)
+    assert "Catalogue updated" in text_of(resp)
+    assert "You can undo this from the dashboard." not in text_of(resp)
+
 
 def test_u6_stale_preview_is_rejected(app, staff):
     a = stage(staff)

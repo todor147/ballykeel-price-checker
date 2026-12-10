@@ -30,7 +30,7 @@ The full reasoning is in PLAN.md section 11. In brief:
 18. Login lockout is a stretch goal.
 19. Seed imports the demo catalogue through the normal upload code.
 20. Limits: 2 MB per file, 20,000 rows.
-21. Extends decision 9: the seed import (upload 1) can't be undone, because its snapshot is empty and restoring it would leave the catalogue with no parts. The undo button is hidden for it and the undo route refuses with a clear message. Staff upload a corrected file instead.
+21. Extends decision 13 (same aim as decision 9: no action may empty the catalogue): the seed import (upload 1) can't be undone, because its snapshot is empty and restoring it would leave the catalogue with no parts. The undo button is hidden for it and the undo route refuses with a clear message. Staff upload a corrected file instead.
 
 ## AI mistakes caught
 

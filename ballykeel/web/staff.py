@@ -201,7 +201,8 @@ def confirm(upload_id):
     removed = len(removals_for_mode(result, mode))
     message = (f"Catalogue updated: {len(result.added)} new, {len(result.changed)} changed, "
                f"{removed} removed.")
-    # Only promise Undo when it really is available (the seed import can't be undone).
+    # Only promise Undo when it is really available: not if the catalogue was empty before this
+    # upload, or if someone else changed it since.
     if uploads.undoable_upload_id(db) == upload_id:
         message += " You can undo this from the dashboard."
     flash(message, "success")

@@ -212,7 +212,7 @@ def discard_upload(db, upload_id: int, user_id: int) -> None:
 
 
 def _latest_apply_id(db) -> int | None:
-    """The upload that can be undone now: the latest applied one, if nothing changed after it."""
+    """The latest applied upload if nothing changed after it, else None. Undo also needs a non-empty snapshot."""
     row = db.execute(
         "SELECT id, version_after FROM uploads WHERE status = 'applied' "
         "ORDER BY version_after DESC LIMIT 1"
