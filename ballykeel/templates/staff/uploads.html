@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Upload history - Ballykeel Motor Factors{% endblock %}
+{% block content %}
+<h1 class="page-title">Upload history</h1>
+
+{% if not rows %}
+  <p class="empty">No uploads yet.</p>
+{% else %}
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>No.</th><th>When</th><th>Who</th><th>File</th><th>Mode</th><th>Status</th>
+        <th class="num">Valid</th><th class="num">Skipped</th>
+        <th class="num">Added</th><th class="num">Changed</th><th class="num">Removed</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in rows %}
+      <tr>
+        <td><a href="{{ url_for('staff.upload_detail', upload_id=u.id) }}">{{ u.id }}</a></td>
+        <td>{{ u.uploaded_at | dublin_time }}</td>
+        <td>{{ u.uploaded_by_name }}</td>
+        <td>{{ u.filename }}</td>
+        <td>{{ u.mode | capitalize }}</td>
+        <td>{{ u.status | replace('_', ' ') | capitalize }}</td>
+        <td class="num">{{ u.valid_rows }}</td>
+        <td class="num">{{ u.skipped_rows }}</td>
+        <td class="num">{{ u.added_count if u.added_count is not none else '' }}</td>
+        <td class="num">{{ u.changed_count if u.changed_count is not none else '' }}</td>
+        <td class="num">{{ u.removed_count if u.removed_count is not none else '' }}</td>
+        <td>
+          {% if u.id == undo_id %}
+          <form method="post" action="{{ url_for('staff.undo', upload_id=u.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="check"><input type="checkbox" name="confirm_undo" value="1"> Confirm undo</label>
+            <button type="submit" class="btn btn-danger btn-small">Undo this upload</button>
+          </form>
+          {% elif u.status == 'pending' %}
+            <a href="{{ url_for('staff.upload_detail', upload_id=u.id) }}">Review</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

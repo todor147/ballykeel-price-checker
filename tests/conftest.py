@@ -1,10 +1,13 @@
 """Shared pytest fixtures: a fresh temp database per test, seeded like the demo."""
+import io
 from pathlib import Path
 
 import pytest
 
 from ballykeel import create_app
 from ballykeel.cli import seed_users_and_garages
+from ballykeel.core.csv_import import parse_parts_csv
+from ballykeel.data import uploads
 from ballykeel.db import get_db, init_db
 from ballykeel.timefmt import utc_now_iso
 
@@ -34,11 +37,21 @@ def insert_part(db, part_number, description, list_price_cents, stock):
     )
 
 
-def seed_test_catalogue(db):
-    # TODO (step 6): data/uploads.py will exist; switch this to the real import path
-    # (parse_parts_csv, create_pending_upload, apply_upload) as the plan says.
-    for part in TEST_PARTS:
-        insert_part(db, *part)
+def csv_bytes(parts) -> bytes:
+    """Build CSV text from (part_number, description, list_price_cents, stock) tuples."""
+    lines = ["part_number,description,list_price,stock"]
+    for pn, desc, cents, stock in parts:
+        lines.append(f"{pn},{desc},{cents // 100}.{cents % 100:02d},{stock}")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def seed_test_catalogue(db, staff_id):
+    """Load TEST_PARTS through the real import path (upload #1, applied by the staff user)."""
+    parsed = parse_parts_csv(csv_bytes(TEST_PARTS))
+    upload_id = uploads.create_pending_upload(
+        db, user_id=staff_id, filename="base.csv", mode="merge", parsed=parsed)
+    uploads.apply_upload(db, upload_id, mode="merge",
+                         seen_version=uploads.current_version(db), user_id=staff_id)
 
 
 @pytest.fixture
@@ -57,8 +70,8 @@ def make_app(tmp_path):
         with app.app_context():
             init_db()
             db = get_db()
-            seed_users_and_garages(db, config["PASSWORD_HASH_METHOD"])
-            seed_test_catalogue(db)
+            staff_id = seed_users_and_garages(db, config["PASSWORD_HASH_METHOD"])
+            seed_test_catalogue(db, staff_id)
         return app
     return _make
 
@@ -82,8 +95,7 @@ def logout(client):
 
 
 def upload(client, content: bytes, mode="merge", filename="parts.csv"):
-    """Post a CSV to the staff upload route (the route arrives in step 6)."""
-    import io
+    """Post a CSV to the staff upload route."""
     data = {"file": (io.BytesIO(content), filename)}
     if mode is not None:
         data["mode"] = mode

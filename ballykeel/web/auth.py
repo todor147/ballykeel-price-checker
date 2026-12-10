@@ -32,7 +32,7 @@ def home_url(user) -> str:
     if user is None:
         return url_for("auth.login")
     if user["role"] == "staff":
-        return "/staff"  # the staff blueprint arrives in a later step
+        return url_for("staff.dashboard")
     return url_for("garage.prices")
 
 

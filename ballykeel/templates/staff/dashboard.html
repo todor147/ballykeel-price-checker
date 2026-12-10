@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - Ballykeel Motor Factors{% endblock %}
+{% block content %}
+<h1 class="page-title">Dashboard</h1>
+<p class="lede">Check the catalogue, upload a new parts file, or change a garage's price level.</p>
+
+<section class="panel">
+  <h2>Catalogue</h2>
+  <p>{{ part_count }} parts in the catalogue.</p>
+  {% if last_change %}
+    <p>Last change: upload {{ last_change.id }} ({{ last_change.filename }}) {{ last_change.kind }} by {{ last_change.who }} on {{ last_change.when | dublin_time }}.</p>
+  {% else %}
+    <p>No upload has changed the catalogue yet.</p>
+  {% endif %}
+  <p><a class="btn btn-primary" href="{{ url_for('staff.upload_form') }}">Upload a parts file</a></p>
+</section>
+
+{% if pending %}
+<section class="panel">
+  <h2>Uploads waiting for a decision</h2>
+  <ul>
+    {% for u in pending %}
+      <li><a href="{{ url_for('staff.upload_detail', upload_id=u.id) }}">Upload {{ u.id }}: {{ u.filename }}</a> from {{ u.uploaded_by_name }} on {{ u.uploaded_at | dublin_time }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if undo_upload %}
+<section class="panel panel-danger">
+  <h2>Undo the last upload</h2>
+  <p>Upload {{ undo_upload.id }} ({{ undo_upload.filename }}) was applied on {{ undo_upload.applied_at | dublin_time }}. Undoing it puts the catalogue back as it was before.</p>
+  <form method="post" action="{{ url_for('staff.undo', upload_id=undo_upload.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="check"><input type="checkbox" name="confirm_undo" value="1"> I want to undo this upload</label>
+    <button type="submit" class="btn btn-danger">Undo this upload</button>
+  </form>
+</section>
+{% endif %}
+
+<p>
+  <a href="{{ url_for('staff.upload_history') }}">Upload history</a>
+  and <a href="{{ url_for('staff.garages_page') }}">garage price levels</a>.
+</p>
+{% endblock %}

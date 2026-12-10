@@ -48,7 +48,7 @@ def test_i4_page_shows_only_own_garage_name(app, client):
 
 
 def staff_requests():
-    """(method, path) pairs from the plan. Ones with no route yet are skipped in the test."""
+    """(method, path) pairs from the plan."""
     return [
         ("GET", "/staff"), ("GET", "/staff/upload"), ("GET", "/staff/uploads"),
         ("GET", "/staff/uploads/1"), ("GET", "/staff/garages"),
@@ -59,12 +59,8 @@ def staff_requests():
 
 @pytest.mark.parametrize("method,path", staff_requests())
 def test_i5_garage_gets_403_on_staff_urls(app, client, method, path):
-    # TODO (step 6): the staff blueprint does not exist yet, so these skip until it does.
-    adapter = app.url_map.bind("localhost")
-    try:
-        adapter.match(path, method=method)
-    except Exception:
-        pytest.skip("staff route not built yet")
+    # Guard against the test passing for a URL that does not exist (a 404 is not a 403).
+    app.url_map.bind("localhost").match(path, method=method)
     login(client, *BRONZE_LOGIN)
     resp = client.open(path, method=method, data={"level": "gold"})
     assert resp.status_code == 403

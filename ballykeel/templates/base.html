@@ -30,12 +30,11 @@
   </header>
 
   {% if g.user and g.user.role == 'staff' %}
-  {# TODO (step 6): switch these to url_for once the staff blueprint exists. #}
   <nav class="staff-nav" aria-label="Staff">
-    <a href="/staff"{% if request.path == '/staff' %} aria-current="page"{% endif %}>Dashboard</a>
-    <a href="/staff/upload"{% if request.path == '/staff/upload' %} aria-current="page"{% endif %}>Upload</a>
-    <a href="/staff/uploads"{% if request.path == '/staff/uploads' %} aria-current="page"{% endif %}>History</a>
-    <a href="/staff/garages"{% if request.path == '/staff/garages' %} aria-current="page"{% endif %}>Garages</a>
+    <a href="{{ url_for('staff.dashboard') }}"{% if request.endpoint == 'staff.dashboard' %} aria-current="page"{% endif %}>Dashboard</a>
+    <a href="{{ url_for('staff.upload_form') }}"{% if request.endpoint == 'staff.upload_form' %} aria-current="page"{% endif %}>Upload</a>
+    <a href="{{ url_for('staff.upload_history') }}"{% if request.endpoint == 'staff.upload_history' %} aria-current="page"{% endif %}>History</a>
+    <a href="{{ url_for('staff.garages_page') }}"{% if request.endpoint == 'staff.garages_page' %} aria-current="page"{% endif %}>Garages</a>
   </nav>
   {% endif %}
 

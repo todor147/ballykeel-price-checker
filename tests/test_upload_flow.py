@@ -1,0 +1,315 @@
+"""Upload, preview, confirm, discard and undo (U1 to U13 in PLAN.md section 8)."""
+import re
+
+import pytest
+
+from ballykeel.data import uploads
+from ballykeel.data.parts import load_catalogue
+from ballykeel.db import get_db
+from conftest import SAMPLE, STAFF_LOGIN, csv_bytes, login, upload
+
+SAMPLE_CSV = (SAMPLE / "parts_sample.csv").read_bytes()
+
+
+@pytest.fixture
+def staff(client):
+    login(client, *STAFF_LOGIN)
+    return client
+
+
+# ---- small helpers so each test reads as a story ----
+
+def catalogue(app):
+    with app.app_context():
+        return load_catalogue(get_db())
+
+
+def version(app):
+    with app.app_context():
+        return uploads.current_version(get_db())
+
+
+def status(app, upload_id):
+    with app.app_context():
+        return uploads.get_upload(get_db(), upload_id)["status"]
+
+
+def upload_count(app):
+    with app.app_context():
+        return get_db().execute("SELECT COUNT(*) FROM uploads").fetchone()[0]
+
+
+def stage(client, content=SAMPLE_CSV, mode="merge"):
+    """Upload a file and return the new upload id (from the redirect)."""
+    resp = upload(client, content, mode=mode)
+    assert resp.status_code == 302, resp.get_data(as_text=True)
+    return int(re.search(r"/staff/uploads/(\d+)$", resp.headers["Location"]).group(1))
+
+
+def confirm(client, app, upload_id, mode="merge", ack=False, seen_version=None, follow=True):
+    data = {"mode": mode,
+            "seen_version": version(app) if seen_version is None else seen_version}
+    if ack:
+        data["ack_warnings"] = "1"
+    return client.post(f"/staff/uploads/{upload_id}/confirm", data=data, follow_redirects=follow)
+
+
+def text_of(resp):
+    return resp.get_data(as_text=True)
+
+
+def flatten(html):
+    """Collapse whitespace between tags so table cells can be matched as one string."""
+    return re.sub(r">\s+<", "><", re.sub(r"\s+", " ", html))
+
+
+def count_in(html, label):
+    """Read a summary number such as <dt>New</dt><dd>2</dd> out of the preview page."""
+    flat = flatten(html)
+    return int(re.search(rf"<dt>{label}</dt><dd>(\d+)</dd>", flat).group(1))
+
+
+def test_u1_preview_does_not_modify_the_database(app, staff):
+    before = catalogue(app)
+    version_before = version(app)
+    upload_id = stage(staff)
+    html = text_of(staff.get(f"/staff/uploads/{upload_id}"))
+
+    assert catalogue(app) == before
+    assert version(app) == version_before
+    assert status(app, upload_id) == "pending"
+    # The skipped lines and their reasons are on the page.
+    flat = flatten(html)
+    assert '<td class="num">2</td><td>BRK-1042</td><td>part number BRK-1042 appears on lines 2, 8' in flat
+    assert '<td class="num">7</td><td>EXH-7710</td><td>list price is missing</td>' in flat
+    assert '<td class="num">8</td><td>BRK-1042</td>' in flat
+
+
+def test_u2_merge_adds_and_changes_but_removes_nothing(app, staff):
+    version_before = version(app)
+    upload_id = stage(staff, mode="merge")
+    resp = confirm(staff, app, upload_id, "merge")
+    assert "Catalogue updated: 2 new, 1 changed, 0 removed." in text_of(resp)
+
+    now = catalogue(app)
+    assert now["BAT-0075"].list_price_cents == 11200
+    assert (now["FLT-0310"].list_price_cents, now["FLT-0310"].stock) == (995, 140)
+    assert {"BRK-1042", "BRK-1043", "EXH-7710", "WPR-2400"} <= set(now)  # nothing removed
+    assert version(app) == version_before + 1
+    assert status(app, upload_id) == "applied"
+
+
+def test_u3_replace_removes_missing_but_keeps_parts_named_in_skipped_rows(app, staff):
+    upload_id = stage(staff, mode="replace")
+    confirm(staff, app, upload_id, "replace")
+    now = catalogue(app)
+    assert "BRK-1043" not in now  # not in the file, not named in a skipped row
+    assert "BRK-1042" in now and "EXH-7710" in now  # named in skipped rows, so kept
+    assert "BAT-0075" in now and "CLT-5531" in now
+
+
+def test_u4_mode_can_be_changed_on_the_preview(app, staff):
+    upload_id = stage(staff, mode="merge")  # chosen as merge at upload...
+    confirm(staff, app, upload_id, "replace")  # ...confirmed as replace
+    assert "BRK-1043" not in catalogue(app)
+    with app.app_context():
+        assert uploads.get_upload(get_db(), upload_id)["mode"] == "replace"
+
+
+def test_u5_undo_restores_exactly_and_only_once(app, staff):
+    before = catalogue(app)
+    upload_id = stage(staff, mode="replace")
+    confirm(staff, app, upload_id, "replace")
+    assert catalogue(app) != before
+
+    resp = staff.post(f"/staff/uploads/{upload_id}/undo", data={"confirm_undo": "1"},
+                      follow_redirects=True)
+    assert f"Upload {upload_id} undone" in text_of(resp)
+    assert catalogue(app) == before
+    assert status(app, upload_id) == "rolled_back"
+
+    # A second undo is refused and changes nothing.
+    again = staff.post(f"/staff/uploads/{upload_id}/undo", data={"confirm_undo": "1"},
+                       follow_redirects=True)
+    assert "can&#39;t be undone" in text_of(again)
+    assert catalogue(app) == before
+
+
+def test_u5_undo_needs_the_tick_box(app, staff):
+    upload_id = stage(staff)
+    confirm(staff, app, upload_id)
+    after = catalogue(app)
+    resp = staff.post(f"/staff/uploads/{upload_id}/undo", data={}, follow_redirects=True)
+    assert "Tick the box" in text_of(resp)
+    assert catalogue(app) == after
+    assert status(app, upload_id) == "applied"
+
+
+def test_u5_older_upload_cannot_be_undone_after_a_newer_one(app, staff):
+    first = stage(staff)
+    confirm(staff, app, first)
+    second = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]))
+    confirm(staff, app, second)
+    after_second = catalogue(app)
+
+    resp = staff.post(f"/staff/uploads/{first}/undo", data={"confirm_undo": "1"},
+                      follow_redirects=True)
+    assert "can&#39;t be undone" in text_of(resp)
+    assert catalogue(app) == after_second
+    assert status(app, first) == "applied"
+
+
+def test_u6_stale_preview_is_rejected(app, staff):
+    a = stage(staff)
+    seen_by_a = version(app)  # what preview A showed
+    b = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]))
+    confirm(staff, app, b)
+    after_b = catalogue(app)
+
+    resp = confirm(staff, app, a, seen_version=seen_by_a)
+    assert "The catalogue changed since you opened this preview" in text_of(resp)
+    assert status(app, a) == "pending"
+    assert catalogue(app) == after_b
+
+
+def test_u7_double_submit_applies_once(app, staff):
+    upload_id = stage(staff)
+    seen = version(app)
+    confirm(staff, app, upload_id, seen_version=seen)
+    after_first = catalogue(app)
+    version_after_first = version(app)
+
+    resp = confirm(staff, app, upload_id, seen_version=seen)
+    assert "already applied" in text_of(resp)
+    assert catalogue(app) == after_first
+    assert version(app) == version_after_first
+
+    # The real guard sits inside apply_upload, so it also holds if the route check is bypassed.
+    with app.app_context(), pytest.raises(uploads.UploadNotPending):
+        uploads.apply_upload(get_db(), upload_id, mode="merge",
+                             seen_version=version_after_first, user_id=1)
+
+
+def test_u8_warnings_need_the_tick_box(app, staff):
+    before = catalogue(app)
+    upload_id = stage(staff, (SAMPLE / "parts_suspicious_update.csv").read_bytes(), mode="replace")
+    html = text_of(staff.get(f"/staff/uploads/{upload_id}"))
+    assert "change price by more than 50%" in html
+    assert "I've read the warnings" in html
+
+    resp = confirm(staff, app, upload_id, "replace", ack=False)
+    assert "tick the box" in text_of(resp)
+    assert status(app, upload_id) == "pending"
+    assert catalogue(app) == before
+
+    confirm(staff, app, upload_id, "replace", ack=True)
+    assert status(app, upload_id) == "applied"
+    assert catalogue(app) != before
+
+
+def test_u9_exact_counts_for_the_sample_file(app, staff):
+    # Hand-worked from the conftest catalogue against parts_sample.csv.
+    # Catalogue: BRK-1042 4850/22, BRK-1043 3990/14, FLT-0310 950/120, WPR-2400 1420/0,
+    #            EXH-7710 680/15.
+    # File rows: 7 data rows. Valid: FLT-0310 995/140, BAT-0075 11200/6, WPR-2400 1420/0,
+    #            CLT-5531 26500/3. Skipped (3): line 2 and line 8 (BRK-1042 conflicting
+    #            duplicate) and line 7 (EXH-7710 has no price).
+    # New:       BAT-0075, CLT-5531                       = 2
+    # Changed:   FLT-0310 (price and stock)               = 1
+    # Unchanged: WPR-2400 (same price, stock 0)           = 1
+    # Not in file: BRK-1043 only. BRK-1042 and EXH-7710 are kept because skipped rows name
+    #            them.                                    = 1 (Replace would remove 1)
+    # Merge result: 2 added, 1 changed, 0 removed. Replace result: 2, 1, 1.
+    upload_id = stage(staff)
+    html = text_of(staff.get(f"/staff/uploads/{upload_id}"))
+    assert count_in(html, "Rows in file") == 7
+    assert count_in(html, "Valid") == 4
+    assert count_in(html, "Skipped") == 3
+    assert count_in(html, "Blank rows ignored") == 0
+    assert count_in(html, "New") == 2
+    assert count_in(html, "Changed") == 1
+    assert count_in(html, "Unchanged") == 1
+    assert count_in(html, "Not in file") == 1
+    assert "1 part not in this file will be removed." in html  # Replace outcome
+    assert "Parts not in this file (1) stay as they are." in html  # Merge outcome
+    assert "2 parts named in skipped rows are kept unchanged in both modes." in html
+    assert "Check these before you go ahead" not in html  # 1 of 5 is not over 20%
+
+    with app.app_context():
+        diff = uploads.diff_for_upload(get_db(), upload_id)
+    assert [p.part_number for p in diff.not_in_file] == ["BRK-1043"]
+    assert [p.part_number for p in diff.kept_because_skipped] == ["BRK-1042", "EXH-7710"]
+
+    confirm(staff, app, upload_id, "replace")
+    with app.app_context():
+        row = uploads.get_upload(get_db(), upload_id)
+    assert (row["added_count"], row["changed_count"], row["removed_count"]) == (2, 1, 1)
+
+
+def test_u10_file_level_errors_create_no_upload(app, staff):
+    before = catalogue(app)
+    uploads_before = upload_count(app)
+    wrong = (SAMPLE / "parts_wrong_file.csv").read_bytes()
+
+    cases = [
+        ("no file", lambda: staff.post("/staff/upload", data={"mode": "merge"}),
+         "Choose a CSV file"),
+        ("xlsx extension", lambda: upload(staff, SAMPLE_CSV, filename="parts.xlsx"),
+         "must be a .csv file"),
+        ("wrong headers", lambda: upload(staff, wrong), "Missing column(s)"),
+        ("empty file", lambda: upload(staff, b""), "The file is empty."),
+        ("missing mode", lambda: upload(staff, SAMPLE_CSV, mode=None), "Choose Replace or Merge"),
+    ]
+    for name, send, message in cases:
+        resp = send()
+        assert resp.status_code == 400, name
+        assert message in text_of(resp), name
+    assert upload_count(app) == uploads_before
+    assert catalogue(app) == before
+
+
+def test_u11_oversized_upload_gets_413(make_app):
+    app = make_app(MAX_CONTENT_LENGTH=1024)
+    client = app.test_client()
+    login(client, *STAFF_LOGIN)
+    resp = upload(client, b"x" * 2048)
+    assert resp.status_code == 413
+    assert "File too large (max 2 MB)." in text_of(resp)
+
+
+def test_u12_discard_then_confirm_is_refused(app, staff):
+    before = catalogue(app)
+    upload_id = stage(staff)
+    staff.post(f"/staff/uploads/{upload_id}/discard")
+    assert status(app, upload_id) == "discarded"
+
+    resp = confirm(staff, app, upload_id)
+    assert "already applied or discarded" in text_of(resp)
+    assert status(app, upload_id) == "discarded"
+    assert catalogue(app) == before
+
+
+def test_u13_history_lists_uploads_with_uploader_and_counts(app, staff):
+    upload_id = stage(staff)
+    confirm(staff, app, upload_id)
+    html = text_of(staff.get("/staff/uploads"))
+    flat = flatten(html)
+    assert "Ballykeel Counter" in html
+    assert "base.csv" in html and "parts.csv" in html
+    # valid 4, skipped 3, then added 2, changed 1, removed 0 (merge).
+    assert '<td class="num">4</td><td class="num">3</td><td class="num">2</td><td class="num">1</td><td class="num">0</td>' in flat
+    assert "Undo this upload" in html  # the latest applied upload offers undo
+
+
+def test_preview_tables_are_capped_at_200_rows(app, staff):
+    many = csv_bytes([(f"BULK-{i:04d}", "Bulk part", 100 + i, 1) for i in range(205)])
+    upload_id = stage(staff, many)
+    html = text_of(staff.get(f"/staff/uploads/{upload_id}"))
+    assert count_in(html, "New") == 205
+    assert "and 5 more" in html
+    assert html.count("BULK-") == 200
+
+
+def test_unknown_upload_is_404(staff):
+    assert staff.get("/staff/uploads/9999").status_code == 404
+    assert staff.post("/staff/uploads/9999/discard").status_code == 404

@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block title %}Upload {{ upload.id }} - Ballykeel Motor Factors{% endblock %}
+{% block content %}
+
+{# 1. Header: shown for every status #}
+<h1 class="page-title">{% if pending %}Preview of upload {{ upload.id }}{% else %}Upload {{ upload.id }}{% endif %}</h1>
+<p class="lede">{{ upload.filename }}, uploaded by {{ upload.uploaded_by_name }} on {{ upload.uploaded_at | dublin_time }}.</p>
+{% for note in notes %}
+  <p class="hint">{{ note }}</p>
+{% endfor %}
+
+{% if pending %}
+  <p class="hint">Nothing has changed yet. Check this preview, then confirm or discard.</p>
+
+  {# 2. Warnings #}
+  {% if warnings %}
+  <section class="panel panel-warn" aria-labelledby="warnings-title">
+    <h2 id="warnings-title">Check these before you go ahead</h2>
+    <ul>
+      {% for w in warnings %}<li>{{ w }}</li>{% endfor %}
+    </ul>
+    <label class="check">
+      <input type="checkbox" name="ack_warnings" value="1" form="confirm-form">
+      I've read the warnings and want to go ahead
+    </label>
+  </section>
+  {% endif %}
+
+  {# 3. Summary counts #}
+  <dl class="counts">
+    <div><dt>Rows in file</dt><dd>{{ upload.data_rows }}</dd></div>
+    <div><dt>Valid</dt><dd>{{ upload.valid_rows }}</dd></div>
+    <div><dt>Skipped</dt><dd>{{ upload.skipped_rows }}</dd></div>
+    <div><dt>Blank rows ignored</dt><dd>{{ upload.blank_rows }}</dd></div>
+    <div><dt>New</dt><dd>{{ diff.added | length }}</dd></div>
+    <div><dt>Changed</dt><dd>{{ diff.changed | length }}</dd></div>
+    <div><dt>Unchanged</dt><dd>{{ diff.unchanged_count }}</dd></div>
+    <div><dt>Not in file</dt><dd>{{ diff.not_in_file | length }}</dd></div>
+  </dl>
+
+  {# 4. Mode block: both outcomes are shown so the choice is clear #}
+  <section class="panel">
+    <fieldset>
+      <legend>What should happen to parts that are not in this file?</legend>
+      <label class="choice">
+        <input type="radio" name="mode" value="merge" form="confirm-form" required{% if mode == 'merge' %} checked{% endif %}>
+        <span><strong>Merge</strong><br><span class="hint">Parts not in this file ({{ removal_count }}) stay as they are.</span></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="mode" value="replace" form="confirm-form" required{% if mode == 'replace' %} checked{% endif %}>
+        <span><strong>Replace</strong><br><span class="hint">{{ removal_count }} part{{ "" if removal_count == 1 else "s" }} not in this file will be removed.</span></span>
+      </label>
+    </fieldset>
+    {% if diff.kept_because_skipped %}
+      <p class="hint">{{ diff.kept_because_skipped | length }} part{{ "" if diff.kept_because_skipped | length == 1 else "s" }} named in skipped rows {{ "is" if diff.kept_because_skipped | length == 1 else "are" }} kept unchanged in both modes.</p>
+    {% endif %}
+  </section>
+
+  {# 5. Tables, each capped at preview_rows #}
+  <h2 class="section-new">New parts ({{ diff.added | length }})</h2>
+  {% if diff.added %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Part no</th><th>Description</th><th class="num">List price</th><th class="num">Stock</th></tr></thead>
+      <tbody>
+        {% for p in diff.added[:preview_rows] %}
+        <tr><td>{{ p.part_number }}</td><td>{{ p.description }}</td><td class="num">{{ p.list_price_cents | eur }}</td><td class="num">{{ p.stock }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if diff.added | length > preview_rows %}<p class="more">and {{ (diff.added | length) - preview_rows }} more</p>{% endif %}
+  {% else %}<p class="empty">No new parts.</p>{% endif %}
+
+  <h2 class="section-changed">Changed parts ({{ diff.changed | length }})</h2>
+  {% if changes %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Part no</th><th>Description</th><th class="num">List price</th><th class="num">Stock</th></tr></thead>
+      <tbody>
+        {% for c in changes %}
+        <tr>
+          <td>{{ c.part_number }}</td>
+          <td>{% if c.description_changed %}<span class="old">{{ c.old_description }}</span> <span class="new">{{ c.new_description }}</span>{% else %}{{ c.new_description }}{% endif %}</td>
+          <td class="num">{% if c.price_changed %}<span class="old">{{ c.old_price }}</span> <span class="new{% if c.price_big %} big-change{% endif %}">{{ c.new_price }}</span>{% else %}{{ c.new_price }}{% endif %}</td>
+          <td class="num">{% if c.stock_changed %}<span class="old">{{ c.old_stock }}</span> <span class="new">{{ c.new_stock }}</span>{% else %}{{ c.new_stock }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if diff.changed | length > preview_rows %}<p class="more">and {{ (diff.changed | length) - preview_rows }} more</p>{% endif %}
+  {% else %}<p class="empty">No changed parts.</p>{% endif %}
+
+  <h2 class="section-removed">Parts Replace would remove ({{ diff.not_in_file | length }})</h2>
+  {% if diff.not_in_file %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Part no</th><th>Description</th><th class="num">List price</th><th class="num">Stock</th></tr></thead>
+      <tbody>
+        {% for p in diff.not_in_file[:preview_rows] %}
+        <tr><td>{{ p.part_number }}</td><td>{{ p.description }}</td><td class="num">{{ p.list_price_cents | eur }}</td><td class="num">{{ p.stock }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if diff.not_in_file | length > preview_rows %}<p class="more">and {{ (diff.not_in_file | length) - preview_rows }} more</p>{% endif %}
+  {% else %}<p class="empty">Replace would not remove any parts.</p>{% endif %}
+{% endif %}
+
+{# Skipped rows are shown for pending and finished uploads alike #}
+<h2 class="section-skipped">Skipped rows ({{ upload.skipped_rows }})</h2>
+{% if skipped %}
+<div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th class="num">Line</th><th>Part no</th><th>Reason</th></tr></thead>
+    <tbody>
+      {% for s in skipped[:preview_rows] %}
+      <tr><td class="num">{{ s.line_no }}</td><td>{{ s.part_number }}</td><td>{{ s.reason }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if skipped | length > preview_rows %}<p class="more">and {{ (skipped | length) - preview_rows }} more</p>{% endif %}
+{% else %}<p class="empty">No rows were skipped.</p>{% endif %}
+
+{% if pending %}
+  {# 6. Confirm and discard #}
+  <section class="panel">
+    <form id="confirm-form" method="post" action="{{ url_for('staff.confirm', upload_id=upload.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="seen_version" value="{{ seen_version }}">
+      <button type="submit" class="btn btn-primary">Confirm and apply</button>
+    </form>
+    <form method="post" action="{{ url_for('staff.discard', upload_id=upload.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-secondary">Discard upload</button>
+    </form>
+  </section>
+{% else %}
+  {# Summary for an upload that is no longer pending #}
+  <h2>Result</h2>
+  <dl class="counts">
+    <div><dt>Status</dt><dd>{{ upload.status | replace('_', ' ') | capitalize }}</dd></div>
+    <div><dt>Mode</dt><dd>{{ upload.mode | capitalize }}</dd></div>
+    <div><dt>Rows in file</dt><dd>{{ upload.data_rows }}</dd></div>
+    <div><dt>Valid</dt><dd>{{ upload.valid_rows }}</dd></div>
+    <div><dt>Skipped</dt><dd>{{ upload.skipped_rows }}</dd></div>
+    {% if upload.added_count is not none %}
+    <div><dt>Added</dt><dd>{{ upload.added_count }}</dd></div>
+    <div><dt>Changed</dt><dd>{{ upload.changed_count }}</dd></div>
+    <div><dt>Removed</dt><dd>{{ upload.removed_count }}</dd></div>
+    {% endif %}
+  </dl>
+  {% if upload.applied_at %}<p>Applied by {{ upload.applied_by_name }} on {{ upload.applied_at | dublin_time }}.</p>{% endif %}
+  {% if upload.rolled_back_at %}<p>Undone by {{ upload.rolled_back_by_name }} on {{ upload.rolled_back_at | dublin_time }}.</p>{% endif %}
+  {% if upload.discarded_at %}<p>Discarded by {{ upload.discarded_by_name }} on {{ upload.discarded_at | dublin_time }}.</p>{% endif %}
+
+  {% if can_undo %}
+  <section class="panel panel-danger">
+    <h2>Undo this upload</h2>
+    <p>This puts the catalogue back as it was before this upload.</p>
+    <form method="post" action="{{ url_for('staff.undo', upload_id=upload.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="check"><input type="checkbox" name="confirm_undo" value="1"> I want to undo this upload</label>
+      <button type="submit" class="btn btn-danger">Undo this upload</button>
+    </form>
+  </section>
+  {% endif %}
+{% endif %}
+{% endblock %}
