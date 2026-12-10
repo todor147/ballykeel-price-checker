@@ -219,7 +219,7 @@ def test_garage_cannot_reach_restore(app):
 
 def test_lc1_restore_page_header_says_uploaded_by_unless_the_upload_is_applied(app, staff):
     a = apply_file(staff, app, SAMPLE_CSV)
-    assert f", applied by " in restore_page(staff, a)
+    assert ", applied by " in restore_page(staff, a)
     restore(staff, app, a)
     html = restore_page(staff, a)  # now rolled back
     assert "applied by" not in html

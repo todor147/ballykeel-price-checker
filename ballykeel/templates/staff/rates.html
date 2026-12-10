@@ -5,7 +5,7 @@
 <p class="lede">The percent taken off list price for each level. A new rate applies from the next page load for every garage at that level.</p>
 
 {% for e in errors %}
-  <p class="flash flash-error" role="status">{{ e }}</p>
+  <p class="flash flash-error" role="alert">{{ e }}</p>
 {% endfor %}
 
 <form method="post" action="{{ url_for('staff.rates_save') }}" class="panel">

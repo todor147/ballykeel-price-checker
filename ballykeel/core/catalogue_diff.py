@@ -4,6 +4,7 @@ No Flask and no SQL. The diff is the same for both upload modes; only the
 list of removals differs (see removals_for_mode).
 """
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 
 from ballykeel.core.pricing import format_eur
 
@@ -96,7 +97,8 @@ def build_warnings(diff: CatalogueDiff, mode: str, current_count: int,
 
     removals = removals_for_mode(diff, mode)
     if current_count > 0 and len(removals) / current_count > REMOVAL_WARN_FRACTION:
-        pct = round(len(removals) * 100 / current_count)
+        # Half up (round() would give 20 for 41 of 200, which is 20.5).
+        pct = int((Decimal(len(removals) * 100) / Decimal(current_count)).to_integral_value(ROUND_HALF_UP))
         warnings.append(f"This will remove {len(removals)} of {current_count} parts ({pct}%).")
 
     big = [c for c in diff.changed if is_big_price_change(c)]

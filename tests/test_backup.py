@@ -2,7 +2,7 @@
 import hashlib
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -96,7 +96,7 @@ def test_b4_bad_files_are_refused(app, tmp_path):
 
 
 def test_b5_same_second_backup_is_refused_not_overwritten(app, tmp_path, monkeypatch):
-    fixed = datetime(2026, 3, 1, 9, 30, 0, tzinfo=timezone.utc)
+    fixed = datetime(2026, 3, 1, 9, 30, 0, tzinfo=UTC)
     monkeypatch.setattr("ballykeel.timefmt.utc_now", lambda: fixed)
     folder = tmp_path / "bk"
     first = make_backup(app, folder)
@@ -176,3 +176,79 @@ def test_vc4_restoring_the_live_file_is_refused_before_anything_is_opened(app, m
     with app.app_context():
         with pytest.raises(ValueError, match="That is the live database."):
             db_module.restore_database(app.config["DATABASE"], app.config["BACKUP_DIR"])
+
+
+# ---- batch D ----
+
+def test_schema_version_matches_what_init_db_sets(app):
+    from ballykeel import db as db_module
+    with app.app_context():
+        assert get_db().execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION
+
+
+def test_a_failed_backup_leaves_no_half_written_file(app, tmp_path, monkeypatch):
+    from ballykeel import db as db_module
+
+    class Broken:
+        def backup(self, target):
+            raise sqlite3.OperationalError("disk full")
+
+    monkeypatch.setattr(db_module, "get_db", lambda: Broken())
+    folder = tmp_path / "bk"
+    with app.app_context():
+        with pytest.raises(sqlite3.OperationalError, match="disk full"):
+            db_module.backup_database(str(folder))
+    assert list(folder.iterdir()) == []
+
+
+def test_a_failed_integrity_check_is_refused_as_damaged(app, tmp_path, monkeypatch):
+    from ballykeel import db as db_module
+    good = make_backup(app, tmp_path / "bk")
+
+    class Answer:
+        def __init__(self, value):
+            self.value = value
+
+        def fetchone(self):
+            return (self.value,)
+
+        def __iter__(self):
+            return iter([])
+
+    class Fake:
+        def execute(self, sql):
+            return Answer("*** in database main ***" if "integrity_check" in sql else 2)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(db_module, "_open_read_only", lambda path: Fake())
+    with pytest.raises(ValueError, match="damaged"):
+        db_module.check_backup_file(good)
+
+
+def test_restore_db_moves_the_catalogue_version_past_both_versions(app, tmp_path):
+    """A preview opened before restore-db must be refused afterwards, even though upload ids come back."""
+    import re
+
+    from conftest import STAFF_LOGIN, login, upload
+    backup = make_backup(app, tmp_path / "bk")  # catalogue version 1, no upload 2 yet
+    client = app.test_client()
+    login(client, *STAFF_LOGIN)
+    new_file = b"part_number,description,list_price,stock\nNEW-1,Another part,5.00,1\n"
+    first = upload(client, new_file)
+    page = client.get(first.headers["Location"]).get_data(as_text=True)
+    old_version = re.search(r'name="seen_version" value="(\d+)"', page).group(1)
+
+    result = app.test_cli_runner().invoke(args=["restore-db", backup, "--yes"])
+    assert result.exit_code == 0, result.output
+    with app.app_context():
+        # Without the bump this would still be 1, the same number the old preview holds.
+        assert get_db().execute("SELECT version FROM catalogue_state").fetchone()[0] == int(old_version) + 1
+
+    again = upload(client, new_file)  # the id of the lost upload is used again
+    assert again.headers["Location"] == first.headers["Location"]
+    resp = client.post(first.headers["Location"] + "/confirm",
+                       data={"mode": "merge", "seen_version": old_version}, follow_redirects=True)
+    assert "The catalogue changed since you opened this preview." in resp.get_data(as_text=True)
+    assert live_parts(app) == 5

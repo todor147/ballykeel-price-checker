@@ -1,10 +1,10 @@
 """Garage login management for staff. Every write and its audit row share one transaction."""
 import sqlite3
 
+from ballykeel import timefmt
 from ballykeel.core.accounts import is_locked
 from ballykeel.data import users
 from ballykeel.db import transaction
-from ballykeel import timefmt
 
 
 class AccountError(Exception):
@@ -52,11 +52,16 @@ def _email_taken(db, email, except_user_id=None) -> bool:
     return row is not None and row["id"] != except_user_id
 
 
-def _duplicate_error(exc: sqlite3.IntegrityError, account_code=None, email=None) -> AccountError:
-    """Turn a database uniqueness failure (a race past the pre-checks) into the user-facing message."""
-    if "account_code" in str(exc) and account_code:
+def _duplicate_error(exc: sqlite3.IntegrityError, account_code=None, email=None) -> AccountError | None:
+    """Turn a real users.email or garages.account_code uniqueness failure (a race past the
+    pre-checks) into the user-facing message. Any other IntegrityError returns None: the caller
+    re-raises it, because it is not a duplicate and must not be reported as one."""
+    text = str(exc)
+    if "UNIQUE constraint failed: garages.account_code" in text and account_code:
         return AccountError(f"Account code {account_code} is already used.")
-    return AccountError(f"Email {email} is already used by another login.")
+    if "UNIQUE constraint failed: users.email" in text and email:
+        return AccountError(f"Email {email} is already used by another login.")
+    return None
 
 
 def create_garage_account(db, *, account_code, name, town, price_level, email, password,
@@ -66,7 +71,10 @@ def create_garage_account(db, *, account_code, name, town, price_level, email, p
         return _create_garage_account(db, account_code, name, town, price_level, email, password,
                                       hash_method, staff_id)
     except sqlite3.IntegrityError as exc:  # the transaction has already rolled back
-        raise _duplicate_error(exc, account_code, email) from exc
+        error = _duplicate_error(exc, account_code, email)
+        if error is None:
+            raise
+        raise error from exc
 
 
 def _create_garage_account(db, account_code, name, town, price_level, email, password,
@@ -92,7 +100,10 @@ def update_garage_details(db, garage_id, *, name, town, email, staff_id) -> list
     try:
         return _update_garage_details(db, garage_id, name, town, email, staff_id)
     except sqlite3.IntegrityError as exc:  # the transaction has already rolled back
-        raise _duplicate_error(exc, email=email) from exc
+        error = _duplicate_error(exc, email=email)
+        if error is None:
+            raise
+        raise error from exc
 
 
 def _update_garage_details(db, garage_id, name, town, email, staff_id) -> list[str]:
@@ -122,7 +133,10 @@ def set_login_active(db, garage_id, active: bool, staff_id) -> bool:
         acct = _require_account(db, garage_id)
         if bool(acct["is_active"]) == active:
             return False
-        db.execute("UPDATE users SET is_active = ? WHERE id = ?", (1 if active else 0, acct["user_id"]))
+        # Turning a login off also bumps session_version, so a quick off-then-on can't leave the
+        # garage's old session alive.
+        db.execute("UPDATE users SET is_active = ?, session_version = session_version + ? WHERE id = ?",
+                   (1 if active else 0, 0 if active else 1, acct["user_id"]))
         _event(db, acct["user_id"], "enabled" if active else "disabled", "", staff_id)
     return True
 

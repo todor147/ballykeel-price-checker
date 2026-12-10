@@ -92,3 +92,18 @@ def test_l3_same_level_says_no_change_and_writes_no_audit_row(app, staff):
     html = set_level(staff, MURPHYS, "bronze").get_data(as_text=True)
     assert "No change" in html
     assert audit_rows(app) == []
+
+
+def test_change_level_rejects_an_unknown_level_and_a_missing_garage(app):
+    with app.app_context():
+        db = get_db()
+        with pytest.raises(ValueError, match="Unknown price level"):
+            garages.change_level(db, MURPHYS, "platinum", 1)
+        with pytest.raises(LookupError, match="No garage with id 999"):
+            garages.change_level(db, 999, "gold", 1)
+        assert db.execute("SELECT COUNT(*) FROM level_changes").fetchone()[0] == 0
+
+
+def test_list_garages_is_ordered_by_account_code(app):
+    with app.app_context():
+        assert [g["account_code"] for g in garages.list_garages(get_db())] == ["BK-1001", "BK-1002", "BK-1003"]

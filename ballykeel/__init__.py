@@ -1,5 +1,4 @@
 """Ballykeel Motor Factors price checker: Flask app factory."""
-import logging
 import os
 import secrets
 from datetime import timedelta
@@ -7,6 +6,7 @@ from pathlib import Path
 
 from flask import Flask, g
 from flask_wtf.csrf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from ballykeel import db
 from ballykeel.core.pricing import format_eur
@@ -53,6 +53,10 @@ def create_app(test_config=None):
             )
         app.config["SECRET_KEY"] = secrets.token_hex(32)
 
+    if os.environ.get("BALLYKEEL_PROXY_FIX") == "1":
+        # Only behind a reverse proxy you control: it trusts X-Forwarded-For, -Proto and -Host.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
     db.init_app(app)
     csrf.init_app(app)
     app.jinja_env.filters["eur"] = format_eur
@@ -77,6 +81,8 @@ def create_app(test_config=None):
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
         )
+        if app.config["SESSION_COOKIE_SECURE"]:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         # After logout the back button must not show cached prices on a shared PC.
         if g.get("user") is not None:
             response.headers["Cache-Control"] = "no-store"

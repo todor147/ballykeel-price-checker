@@ -1,8 +1,8 @@
 """Account rules: lockout, password checks, temporary passwords, garage form checks. Pure, no database."""
 import re
 import secrets
+from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Mapping
 
 from ballykeel.core.pricing import LEVELS
 

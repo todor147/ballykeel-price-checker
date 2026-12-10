@@ -97,3 +97,14 @@ def test_p9_parse_rates_refuses_unicode_digits(bad):
 def test_p9_parse_rates_bad_bronze_and_gold(field, bad):
     _rates, errors = parse_rates(form(**{field: bad}))
     assert errors == [f"{field.capitalize()}: enter a whole number from 0 to 50."]
+
+
+def test_net_price_must_stay_decimal_because_a_float_discount_is_wrong_for_1075_at_6():
+    """Float trap: 1075 cents at 6% off is exactly 1010.5, which rounds half up to 1011.
+
+    In floating point 1075 * (94 / 100) is 1010.4999999999999, so a float version would round
+    down to 1010 and be a cent out. net_price works in Decimal, so it must give 1011.
+    """
+    assert 1075 * (94 / 100) < 1010.5  # the trap is real on this machine
+    assert round(1075 * (94 / 100)) == 1010  # what a float version would answer
+    assert net_price(1075, 6) == 1011

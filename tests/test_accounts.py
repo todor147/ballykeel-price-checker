@@ -173,7 +173,8 @@ def test_d2_live_session_ends_on_next_request(app, staff):
     login(garage, *BRONZE_LOGIN)
     assert garage.get("/prices").status_code == 200
     resp = staff.post(f"/staff/garages/{MURPHYS}/disable", follow_redirects=True)
-    assert "Login turned off for Murphy&#39;s Garage. They are logged out on their next click." in resp.get_data(as_text=True)
+    flash = "Login turned off for Murphy&#39;s Garage. They are logged out on their next click."
+    assert flash in resp.get_data(as_text=True)
     nxt = garage.get("/prices")
     assert nxt.status_code == 302 and nxt.headers["Location"].endswith("/login")
 
@@ -235,7 +236,8 @@ def test_rs1_reset_then_gate_then_change(app, staff):
         r = garage.get(path)
         assert r.status_code == 302 and r.headers["Location"].endswith("/account/password"), path
     assert garage.get("/account/password").status_code == 200
-    assert "You must choose a new password before you continue." in garage.get("/account/password").get_data(as_text=True)
+    page = garage.get("/account/password").get_data(as_text=True)
+    assert "You must choose a new password before you continue." in page
     assert garage.get("/static/css/style.css").status_code == 200
     out = garage.post("/logout")
     assert out.status_code == 302 and out.headers["Location"].endswith("/login")
@@ -304,7 +306,8 @@ def test_level_route_still_works_at_the_new_blueprint(app, staff):
 def test_vb1_garage_with_no_login_shows_no_login_and_no_none(app, staff):
     with app.app_context():
         db = get_db()
-        db.execute("INSERT INTO garages (account_code, name, town, price_level) VALUES ('BK-9999', 'Ghost Garage', 'Nowhere', 'bronze')")
+        db.execute("INSERT INTO garages (account_code, name, town, price_level) "
+                   "VALUES ('BK-9999', 'Ghost Garage', 'Nowhere', 'bronze')")
         gid = db.execute("SELECT id FROM garages WHERE account_code = 'BK-9999'").fetchone()[0]
     page = staff.get("/staff/garages").get_data(as_text=True)
     ghost = page.split("Ghost Garage")[1].split("</li>")[0]
@@ -346,8 +349,10 @@ def test_lb1_unlock_comes_before_turn_login_off(app, staff):
 
 def test_vb6_temp_password_page_matches_the_plan_wording(staff):
     text = reset(staff).get_data(as_text=True)
-    assert re.search(r'<p class="temp-password">Temporary password for obrien@garage.test: <code>[^<]+</code></p>', text)
-    assert "It is shown only once. Give it to O&#39;Brien Motors. They must choose a new password when they log in." in text
+    assert re.search(
+        r'<p class="temp-password">Temporary password for obrien@garage.test: <code>[^<]+</code></p>', text)
+    assert ("It is shown only once. Give it to O&#39;Brien Motors. "
+            "They must choose a new password when they log in.") in text
 
 
 def test_vb5_empty_town_on_create_and_edit(app, staff):
@@ -378,3 +383,127 @@ def test_email_change_does_not_end_the_garages_session(app, staff):
     staff.post(f"/staff/garages/{MURPHYS}/details",
                data={"name": "Murphy's Garage", "town": "Cork", "email": "other@garage.test"})
     assert garage.get("/prices").status_code == 200
+
+
+# ---------- reviewer follow-ups ----------
+
+def test_off_then_on_before_the_next_click_still_ends_the_garages_session(app, staff):
+    garage = app.test_client()
+    login(garage, *BRONZE_LOGIN)
+    assert garage.get("/prices").status_code == 200
+    staff.post(f"/staff/garages/{MURPHYS}/disable")
+    staff.post(f"/staff/garages/{MURPHYS}/enable")  # back on before the garage clicked anything
+    nxt = garage.get("/prices")
+    assert nxt.status_code == 302 and nxt.headers["Location"].endswith("/login")
+    assert login(garage, *BRONZE_LOGIN).status_code == 302  # and they can log in again
+
+
+def test_enabling_does_not_end_a_session_that_was_never_turned_off(app, staff):
+    # A repeat "enable" is a no-change, and a real enable only follows a disable. Check the counter directly.
+    before = q(app, "SELECT session_version FROM users WHERE garage_id = ?", MURPHYS)[0][0]
+    staff.post(f"/staff/garages/{MURPHYS}/enable")
+    assert q(app, "SELECT session_version FROM users WHERE garage_id = ?", MURPHYS)[0][0] == before
+
+
+def _integrity_error(app, sql, *args):
+    with app.app_context():
+        with pytest.raises(sqlite3.IntegrityError) as info:
+            get_db().execute(sql, args)
+    return info.value
+
+
+def test_duplicate_error_maps_the_account_code_failure_to_its_message(app):
+    from ballykeel.data.accounts import _duplicate_error
+    exc = _integrity_error(app, "INSERT INTO garages (account_code, name, town, price_level) "
+                                "VALUES ('BK-1001', 'Dup', 't', 'gold')")
+    error = _duplicate_error(exc, account_code="BK-1001", email="x@y.test")
+    assert str(error) == "Account code BK-1001 is already used."
+
+
+def test_duplicate_error_maps_the_email_failure_to_its_message(app):
+    from ballykeel.data.accounts import _duplicate_error
+    exc = _integrity_error(app, "INSERT INTO users (email, password_hash, role, display_name) "
+                                "VALUES (?, 'x', 'staff', 'Dup')", STAFF_LOGIN[0])
+    assert str(_duplicate_error(exc, account_code="BK-9", email=STAFF_LOGIN[0])) == (
+        f"Email {STAFF_LOGIN[0]} is already used by another login.")
+
+
+def test_another_integrity_error_is_not_reported_as_a_duplicate(app, staff, monkeypatch):
+    from ballykeel.data import accounts as data_accounts
+    # A second login for the same garage breaks a different unique index (users.garage_id).
+    exc = _integrity_error(app, "INSERT INTO users (email, password_hash, role, display_name, garage_id) "
+                                "VALUES ('second@garage.test', 'x', 'garage', 'Second', ?)", MURPHYS)
+    assert data_accounts._duplicate_error(exc, account_code="BK-1004", email="kerry@garage.test") is None
+
+    def broken(*args, **kwargs):
+        raise exc
+    monkeypatch.setattr(data_accounts.users, "create_user", broken)
+    before = counts(app)
+    with app.app_context():
+        with pytest.raises(sqlite3.IntegrityError):
+            data_accounts.create_garage_account(
+                get_db(), account_code="BK-1004", name="Kerry Kars", town="Tralee", price_level="gold",
+                email="kerry@garage.test", password="Temp-Pass-1234", hash_method=None, staff_id=1)
+    assert counts(app) == before  # rolled back, no half-made garage
+
+
+def test_a_garage_with_no_town_has_no_trailing_comma(app, staff):
+    create(staff, town="")
+    html = staff.get("/staff/garages").get_data(as_text=True)
+    assert '<span class="code">BK-1004</span></span>' in html
+    assert "BK-1004</span>," not in html
+    assert '<span class="code">BK-1001</span>, Mallow</span>' in html  # a town still gets its comma
+    # The manage page shows code and level, not the town, so nothing there can dangle.
+    assert "BK-1004</span>, Gold level." in staff.get("/staff/garages/4").get_data(as_text=True)
+
+
+def test_rates_page_errors_use_role_alert(staff):
+    html = staff.post("/staff/rates", data={"bronze": "x", "silver": "15", "gold": "20"}).get_data(as_text=True)
+    assert 'class="flash flash-error" role="alert"' in html
+    assert 'flash-error" role="status"' not in html
+
+
+# ---------- remaining coverage gaps ----------
+
+def test_add_garage_form_page_opens(staff):
+    resp = staff.get("/staff/garages/new")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'name="account_code"' in html and 'name="email"' in html and "csrf_token" in html
+
+
+def test_invalid_details_on_the_manage_page_give_400_and_change_nothing(app, staff):
+    sql = "SELECT name, town, email FROM garages g JOIN users u ON u.garage_id = g.id WHERE g.id = ?"
+    before = q(app, sql, MURPHYS)
+    resp = staff.post(f"/staff/garages/{MURPHYS}/details", data={"name": "", "town": "x", "email": "not-an-email"})
+    assert resp.status_code == 400
+    html = resp.get_data(as_text=True)
+    assert "Enter the garage name." in html and "Enter a valid email address." in html
+    assert q(app, sql, MURPHYS) == before
+    assert events(app) == []
+
+
+def test_data_functions_refuse_an_unknown_garage(app):
+    from ballykeel.data import accounts as data_accounts
+    with app.app_context():
+        db = get_db()
+        for call in (lambda: data_accounts.set_login_active(db, 999, False, 1),
+                     lambda: data_accounts.unlock_login(db, 999, 1),
+                     lambda: data_accounts.reset_login_password(db, 999, "Temp-Pass-1234", None, 1),
+                     lambda: data_accounts.update_garage_details(db, 999, name="x", town="", email="x@y.test",
+                                                                 staff_id=1)):
+            with pytest.raises(data_accounts.AccountError, match="No such garage."):
+                call()
+
+
+def test_another_integrity_error_while_editing_details_is_not_reported_as_a_duplicate(app, monkeypatch):
+    from ballykeel.data import accounts as data_accounts
+
+    def broken(*args, **kwargs):
+        raise sqlite3.IntegrityError("CHECK constraint failed: something else")
+    monkeypatch.setattr(data_accounts, "_event", broken)
+    with app.app_context():
+        with pytest.raises(sqlite3.IntegrityError, match="something else"):
+            data_accounts.update_garage_details(get_db(), MURPHYS, name="Renamed", town="Elsewhere",
+                                                email=BRONZE_LOGIN[0], staff_id=1)
+    assert q(app, "SELECT name FROM garages WHERE id = ?", MURPHYS)[0][0] == "Murphy's Garage"  # rolled back

@@ -66,6 +66,7 @@ BAD_ROW_CASES = [
     (11, "expected 4 columns, found 3"),
     (12, "expected 4 columns, found 5"),
     (13, "description is missing"),
+    (16, "identical duplicate of line 15"),
     (17, "no thousands separators"),
     (19, "part number has unexpected characters"),
 ]
@@ -228,7 +229,7 @@ def test_parse_stock_ok():
     assert parse_stock("1000000") == 1_000_000
 
 
-def test_d1_unterminated_quote_rejects_whole_file():
+def test_csv_d1_unterminated_quote_rejects_whole_file():
     # Without strict mode the open quote swallows the two good rows below it.
     text = HEADER + 'A-1,"unterminated,1.00,2\nB-2,Good part,2.00,3\nC-3,Another,3.00,4\n'
     with pytest.raises(CsvFileError) as exc:
@@ -236,27 +237,54 @@ def test_d1_unterminated_quote_rejects_whole_file():
     assert "Line 2 has a quote mark" in str(exc.value)
 
 
-def test_d1_quote_in_wrong_place_rejected_with_line_number():
+def test_csv_d1_quote_in_wrong_place_rejected_with_line_number():
     text = HEADER + 'A-1,Fine,1.00,2\nB-2,"abc"def,2.00,3\n'
     with pytest.raises(CsvFileError) as exc:
         parse(text)
     assert "Line 3 has a quote mark" in str(exc.value)
 
 
-def test_d1_inch_mark_in_middle_of_field_still_parses():
+def test_csv_d1_inch_mark_in_middle_of_field_still_parses():
     result = parse(HEADER + 'WPR-2400,Wiper blade 24" inch,14.20,0\n')
     assert result.rows[0].description == 'Wiper blade 24" inch'
     assert result.rows[0].list_price_cents == 1420
 
 
-def test_d2_bom_then_non_utf8_bytes_has_clean_header():
+def test_csv_d2_bom_then_non_utf8_bytes_has_clean_header():
     data = b"\xef\xbb\xbf" + "part_number,description,list_price,stock\nA-1,Caf\xe9 part,\x801.00,2\n".encode("latin-1")
     result = parse_parts_csv(data)  # header must not read as "ï»¿part_number"
     assert result.rows[0].part_number == "A-1"
     assert any("Windows-1252" in n for n in result.notes)
 
 
-def test_d3_blank_first_line_gives_clear_message():
+def test_csv_d3_blank_first_line_gives_clear_message():
     with pytest.raises(CsvFileError) as exc:
         parse("\n" + HEADER + "A-1,Part,1.00,1\n")
     assert "The first line of the file is empty" in str(exc.value)
+
+
+# ---- coverage gaps (batch D) ----
+
+def test_csv_cp1252_decode_failure_is_a_clear_message():
+    # 0x81 is not defined in Windows-1252, and the file is not valid UTF-8 either.
+    with pytest.raises(CsvFileError, match="doesn't look like a text CSV file"):
+        parse_parts_csv(HEADER.encode("utf-8") + b"ABC-1,Part \x81,1.00,1\n")
+
+
+def test_csv_bom_only_file_is_empty():
+    with pytest.raises(CsvFileError, match="The file is empty."):
+        parse_parts_csv(b"\xef\xbb\xbf")
+
+
+def test_csv_unclosed_quote_in_the_header_names_line_1():
+    with pytest.raises(CsvFileError, match="Line 1 has a quote mark"):
+        parse('part_number,"description,list_price,stock\nABC-1,Thing,1.00,1\n')
+
+
+@pytest.mark.parametrize("length,accepted", [(200, True), (201, False)])
+def test_csv_description_length_limit(length, accepted):
+    result = parse(HEADER + f"ABC-1,{'x' * length},1.00,1\n" + "ABC-2,Fine,2.00,1\n")
+    assert [r.part_number for r in result.rows] == (["ABC-1", "ABC-2"] if accepted else ["ABC-2"])
+    if not accepted:
+        assert result.skipped[0].reason == "description is longer than 200 characters"
+

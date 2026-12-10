@@ -107,3 +107,19 @@ def test_d4_no_warnings_for_normal_update():
 def test_d4_empty_catalogue_has_no_removal_warning():
     diff = compute_diff({}, [P("A"), P("B")], set())
     assert build_warnings(diff, "replace", 0, data_rows=2, skipped_count=0) == []
+
+
+def test_gd4_removal_percentage_rounds_half_up():
+    # 41 of 200 is exactly 20.5%. Python's round() gives 20 (banker's rounding); the page must say 21.
+    current = catalogue(*(P(f"P{i:03d}") for i in range(200)))
+    diff = compute_diff(current, [P(f"P{i:03d}") for i in range(41, 200)], set())
+    assert len(diff.not_in_file) == 41
+    assert build_warnings(diff, "replace", 200, data_rows=159, skipped_count=0) == [
+        "This will remove 41 of 200 parts (21%)."
+    ]
+    # 3 of 8 is 37.5%: half up gives 38 (round() would give 38 too, but 5 of 8 = 62.5% gives 62 with round()).
+    current = catalogue(*(P(f"Q{i}") for i in range(8)))
+    diff = compute_diff(current, [P("Q0"), P("Q1"), P("Q2")], set())
+    assert build_warnings(diff, "replace", 8, data_rows=3, skipped_count=0) == [
+        "This will remove 5 of 8 parts (63%)."
+    ]

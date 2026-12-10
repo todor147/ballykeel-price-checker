@@ -1,4 +1,4 @@
 Flask>=3.0,<4
 Flask-WTF>=1.2,<2      # CSRFProtect only; no WTForms form classes used
 tzdata>=2024.1         # Windows has no IANA tz database; needed for zoneinfo("Europe/Dublin")
-pytest>=8,<10
+waitress>=3,<4         # production WSGI server (works on Windows)

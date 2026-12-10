@@ -418,7 +418,8 @@ def test_u13_history_lists_uploads_with_uploader_and_counts(app, staff):
     assert "Ballykeel Counter" in html
     assert "base.csv" in html and "parts.csv" in html
     # valid 4, skipped 3, then added 2, changed 1, removed 0 (merge).
-    assert '<td class="num">4</td><td class="num">3</td><td class="num">2</td><td class="num">1</td><td class="num">0</td>' in flat
+    cells = ["4", "3", "2", "1", "0"]
+    assert "".join(f'<td class="num">{c}</td>' for c in cells) in flat
     assert "Restore to before this" in html  # applied uploads with a saved copy offer a restore
 
 
@@ -501,3 +502,263 @@ def test_vc3_top_panel_explains_the_tick_box(app, staff):
     upload_id = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]), mode="merge")
     html = text_of(staff.get(f"/staff/uploads/{upload_id}"))
     assert "You tick a box next to the button you choose" in html
+
+
+# ---- coverage gaps (batch D): pages, states and guards ----
+
+def db_dump(app):
+    with app.app_context():
+        return "\n".join(get_db().iterdump())
+
+
+def bulk(app, n=205, first=0):
+    """Put n extra parts into the catalogue directly (BULK-0000 and up)."""
+    from conftest import insert_part
+    with app.app_context():
+        for i in range(first, first + n):
+            insert_part(get_db(), f"BULK-{i:04d}", f"Bulk part {i}", 1000 + i, 5)
+
+
+def test_staff_upload_page_shows_the_form(staff):
+    resp = staff.get("/staff/upload")
+    assert resp.status_code == 200
+    html = text_of(resp)
+    assert 'type="file"' in html and 'name="mode"' in html and "csrf_token" in html
+
+
+def test_discarding_an_applied_upload_is_refused_with_a_message(app, staff):
+    upload_id = stage(staff)
+    confirm(staff, app, upload_id)
+    before = db_dump(app)
+    resp = staff.post(f"/staff/uploads/{upload_id}/discard", follow_redirects=True)
+    assert "already applied or discarded" in text_of(resp)
+    assert resp.request.path == f"/staff/uploads/{upload_id}"
+    assert db_dump(app) == before
+
+
+@pytest.mark.parametrize("data", [
+    {"mode": "platinum", "seen_version": "1"},
+    {"mode": "", "seen_version": "1"},
+    {"seen_version": "1"},
+    {"mode": "merge", "seen_version": "abc"},
+    {"mode": "merge"},
+])
+def test_confirm_with_unreadable_fields_is_a_400_and_changes_nothing(app, staff, data):
+    upload_id = stage(staff)
+    before = db_dump(app)
+    resp = staff.post(f"/staff/uploads/{upload_id}/confirm", data=data)
+    assert resp.status_code == 400
+    assert "Request not understood" in text_of(resp)
+    assert db_dump(app) == before
+
+
+def test_confirm_when_apply_finds_the_upload_no_longer_pending(app, staff, monkeypatch):
+    """The pre-check passed but another request got in first: a message, and nothing changes."""
+    from ballykeel.web import staff as staff_web
+
+    def lost_the_race(*args, **kwargs):
+        raise uploads.UploadNotPending("This upload was already applied or discarded.")
+    monkeypatch.setattr(staff_web.uploads, "apply_upload", lost_the_race)
+    upload_id = stage(staff)
+    before = db_dump(app)
+    resp = confirm(staff, app, upload_id)
+    assert "This upload was already applied or discarded." in text_of(resp)
+    assert db_dump(app) == before
+
+
+def test_restore_post_with_an_unreadable_version_is_a_400(app, staff):
+    upload_id = stage(staff)
+    confirm(staff, app, upload_id)
+    before = db_dump(app)
+    resp = staff.post(f"/staff/uploads/{upload_id}/restore", data={"seen_version": "abc", "confirm_restore": "1"})
+    assert resp.status_code == 400
+    assert db_dump(app) == before
+
+
+def test_fresh_database_pages_say_nothing_has_happened_yet(app, staff):
+    with app.app_context():
+        db = get_db()
+        db.execute("DELETE FROM part_snapshots")
+        db.execute("DELETE FROM upload_rows")
+        db.execute("DELETE FROM uploads")
+        assert uploads.last_catalogue_change(db) is None
+    assert "No upload has changed the catalogue yet." in text_of(staff.get("/staff"))
+    assert "No uploads yet." in text_of(staff.get("/staff/uploads"))
+    assert "No level changes yet." in text_of(staff.get("/staff/garages"))
+    garage = staff.application.test_client()
+    login(garage, "murphys@garage.test", "Bronze-Demo-2026!")
+    assert "Prices and stock as of" not in text_of(garage.get("/prices"))
+
+
+def test_unchanged_file_shows_every_empty_table_message(app, staff):
+    from conftest import TEST_PARTS
+    upload_id = stage(staff, csv_bytes(TEST_PARTS))
+    html = text_of(staff.get(f"/staff/uploads/{upload_id}"))
+    for sentence in ("No new parts.", "No changed parts.", "Replace would not remove any parts.",
+                     "No rows were skipped."):
+        assert sentence in html
+
+
+def test_tables_say_and_n_more_past_the_display_limit(app, staff):
+    bulk(app, 205)
+    # Changed: every bulk part gets a new price.
+    changed = csv_bytes([(f"BULK-{i:04d}", f"Bulk part {i}", 2000 + i, 5) for i in range(205)])
+    html = text_of(staff.get(f"/staff/uploads/{stage(staff, changed)}"))
+    assert count_in(html, "Changed") == 205
+    assert "and 5 more" in html
+    # Skipped and removed: one good row plus 205 bad ones. Replace would remove the 210 other parts.
+    lines = ["part_number,description,list_price,stock", "NEW-1,A good part,5.00,1"]
+    lines += [f"BAD-{i:04d},A bad row,not a price,1" for i in range(205)]
+    html = text_of(staff.get(f"/staff/uploads/{stage(staff, chr(10).join(lines).encode())}"))
+    assert count_in(html, "Skipped") == 205
+    assert "and 5 more" in html  # skipped table
+    assert count_in(html, "Not in file") == 210
+    assert "and 10 more" in html  # removed table
+
+
+def test_replace_outcome_wording_is_plural_or_singular(app, staff):
+    from conftest import TEST_PARTS
+    plural = text_of(staff.get(f"/staff/uploads/{stage(staff, csv_bytes(TEST_PARTS[:1]), 'replace')}"))
+    assert "4 parts not in this file will be removed." in plural
+    assert "Parts not in this file (4) stay as they are." in plural
+    singular = text_of(staff.get(f"/staff/uploads/{stage(staff, csv_bytes(TEST_PARTS[:4]), 'replace')}"))
+    assert "1 part not in this file will be removed." in singular
+    assert "1 parts" not in singular
+
+
+def test_changed_rows_show_old_and_new_and_flag_big_price_moves(app, staff):
+    content = csv_bytes([
+        ("BRK-1042", "Front brake pads Ford Focus 2015-2018", 9999, 22),    # price up by more than 50%
+        ("BRK-1043", "Rear brake pads Ford Focus 2015-2018", 4000, 14),     # price up by 1%
+        ("FLT-0310", "Oil filter VW 1.6 TDI diesel", 950, 100),             # description and stock
+    ])
+    flat = flatten(text_of(staff.get(f"/staff/uploads/{stage(staff, content)}")))
+    assert '<span class="old">€48.50</span><span class="new big-change">€99.99</span>' in flat
+    assert '<span class="old">€39.90</span><span class="new">€40.00</span>' in flat
+    assert ('<span class="old">Oil filter VW 1.6 TDI</span><span class="new">Oil filter VW 1.6 TDI diesel</span>'
+            in flat)
+    assert '<span class="old">120</span><span class="new">100</span>' in flat
+
+
+def test_result_block_for_applied_rolled_back_and_discarded_uploads(app, staff):
+    applied = stage(staff)
+    confirm(staff, app, applied)
+    discarded = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]))
+    staff.post(f"/staff/uploads/{discarded}/discard")
+    html = text_of(staff.get(f"/staff/uploads/{applied}"))
+    assert "Applied by Ballykeel Counter" in html and "Rolled back by" not in html
+    assert "Restore to before this upload" in html
+    assert "Discarded by Ballykeel Counter" in text_of(staff.get(f"/staff/uploads/{discarded}"))
+
+    undo(staff, app, applied)
+    html = text_of(staff.get(f"/staff/uploads/{applied}"))
+    assert "Rolled back by Ballykeel Counter" in html
+    assert "Restore to before this upload" not in html
+    assert "Rolled back" in html  # the status cell
+
+
+def test_applied_upload_that_cannot_be_restored_shows_the_reason(app, staff):
+    html = text_of(staff.get("/staff/uploads/1"))  # the seed import: the catalogue was empty before it
+    assert "would leave the catalogue empty" in html
+    assert "Restore to before this upload" not in html
+
+
+def test_dashboard_panels(app, staff):
+    html = text_of(staff.get("/staff"))
+    assert "Last change: upload 1 (base.csv) applied by Ballykeel Counter on" in html
+    assert "Uploads waiting for a decision" not in html
+    assert "Undo the last upload" not in html  # the seed import can't be restored
+
+    pending = stage(staff)
+    applied = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]))
+    confirm(staff, app, applied)
+    html = text_of(staff.get("/staff"))
+    assert "Uploads waiting for a decision" in html
+    assert f"Upload {pending}: parts.csv" in html
+    assert "Undo the last upload" in html and "Undo this upload" in html
+    assert "6 parts in the catalogue." in html
+
+    undo(staff, app, applied)
+    assert f"Last change: upload {applied} (parts.csv) rolled back by Ballykeel Counter" in text_of(staff.get("/staff"))
+
+
+def test_history_offers_review_restore_and_cant_restore(app, staff):
+    pending = stage(staff)
+    html = text_of(staff.get("/staff/uploads"))
+    assert f'<a href="/staff/uploads/{pending}">Review</a>' in html
+    assert '<a href="/staff/uploads/1">Can\'t restore</a>' in html
+    assert "Restore to before this" not in html
+
+
+def test_garage_page_footer_and_stock_class(app, client):
+    login(client, "murphys@garage.test", "Bronze-Demo-2026!")
+    html = text_of(client.get("/prices?q=WPR-2400"))
+    assert "Prices and stock as of" in html
+    assert "Out of stock" in html and 'class="result-stock stock-out"' in html
+    in_stock = text_of(client.get("/prices?q=BRK-1042"))
+    assert "22 in stock" in in_stock and 'class="result-stock stock-in"' in in_stock
+
+
+def test_nav_marks_the_current_page_and_the_role_badge(app, staff):
+    pages = {"/staff": "Dashboard", "/staff/upload": "Upload", "/staff/uploads": "History",
+             "/staff/garages": "Garages", "/staff/garages/1": "Garages", "/staff/parts": "Parts",
+             "/staff/rates": "Rates"}
+    for path, label in pages.items():
+        html = text_of(staff.get(path))
+        assert f'aria-current="page">{label}</a>' in html, path
+        assert html.count('aria-current="page"') == 1, path
+        assert '<span class="badge badge-staff">Staff</span>' in html
+    garage = app.test_client()
+    login(garage, "obrien@garage.test", "Silver-Demo-2026!")
+    html = text_of(garage.get("/prices"))
+    assert '<span class="badge badge-silver">Silver</span>' in html
+    assert 'class="staff-nav"' not in html
+
+
+def test_upload_functions_refuse_an_unknown_mode(app):
+    from ballykeel.core.csv_import import parse_parts_csv
+    with app.app_context():
+        db = get_db()
+        parsed = parse_parts_csv(csv_bytes([("NEW-1", "Another part", 500, 1)]))
+        with pytest.raises(ValueError, match="Unknown mode"):
+            uploads.create_pending_upload(db, user_id=1, filename="x.csv", mode="platinum", parsed=parsed)
+        pending = uploads.create_pending_upload(db, user_id=1, filename="x.csv", mode="merge", parsed=parsed)
+        with pytest.raises(ValueError, match="Unknown mode"):
+            uploads.apply_upload(db, pending, mode="platinum", seen_version=uploads.current_version(db), user_id=1)
+        assert uploads.get_upload(db, pending)["status"] == "pending"
+
+
+def test_restore_helpers_handle_unknown_and_never_applied_uploads(app, staff):
+    pending = stage(staff)
+    with app.app_context():
+        db = get_db()
+        assert uploads.uploads_rolled_back_by(db, 9999) == []
+        assert uploads.uploads_rolled_back_by(db, pending) == []  # never applied: no version_after
+        before = catalogue(app)
+        with pytest.raises(uploads.CannotRestore, match="does not exist"):
+            uploads.restore_before(db, 9999, seen_version=uploads.current_version(db), user_id=1)
+    assert catalogue(app) == before
+
+
+def test_last_change_line_says_rolled_back(app, staff):
+    upload_id = stage(staff)
+    confirm(staff, app, upload_id)
+    undo(staff, app, upload_id)
+    html = text_of(staff.get("/staff"))
+    assert f"Last change: upload {upload_id} (parts.csv) rolled back by Ballykeel Counter" in html
+    assert "undone by" not in html
+
+
+def test_a_rolled_back_uploads_snapshot_is_pruned_by_the_next_apply(app, staff):
+    first = stage(staff)
+    confirm(staff, app, first)
+    undo(staff, app, first)
+    with app.app_context():
+        assert get_db().execute("SELECT COUNT(*) FROM part_snapshots WHERE upload_id = ?", (first,)).fetchone()[0] > 0
+    second = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]))
+    confirm(staff, app, second)
+    with app.app_context():
+        db = get_db()
+        row = db.execute("SELECT status, snapshot_pruned FROM uploads WHERE id = ?", (first,)).fetchone()
+        assert (row["status"], row["snapshot_pruned"]) == ("rolled_back", 1)
+        assert db.execute("SELECT COUNT(*) FROM part_snapshots WHERE upload_id = ?", (first,)).fetchone()[0] == 0

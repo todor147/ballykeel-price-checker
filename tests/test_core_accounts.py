@@ -1,14 +1,23 @@
 """Pure tests for core/accounts.py (no database, no Flask)."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from ballykeel.core.accounts import (
-    LOCK_MINUTES, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, TEMP_PASSWORD_ALPHABET,
-    TEMP_PASSWORD_LENGTH, account_status, clean_garage_fields, generate_temp_password,
-    is_locked, lock_expiry, new_password_errors)
+    LOCK_MINUTES,
+    MAX_PASSWORD_LENGTH,
+    MIN_PASSWORD_LENGTH,
+    TEMP_PASSWORD_ALPHABET,
+    TEMP_PASSWORD_LENGTH,
+    account_status,
+    clean_garage_fields,
+    generate_temp_password,
+    is_locked,
+    lock_expiry,
+    new_password_errors,
+)
 
-NOW = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
 
 
 def test_is_locked_boundaries():
@@ -87,3 +96,10 @@ def test_clean_garage_fields_edit_ignores_code_and_level():
 def test_clean_garage_fields_messages(field, value, message):
     _out, errors = clean_garage_fields({**GOOD, field: value}, new_account=True)
     assert errors == [message]
+
+
+def test_dublin_time_handles_empty_values_and_converts_utc():
+    from ballykeel.timefmt import dublin_time
+    assert dublin_time(None) == "" and dublin_time("") == ""
+    assert dublin_time("2026-12-10T18:05:00+00:00") == "10 Dec 2026, 18:05"
+    assert dublin_time("2026-07-01T10:00:00+00:00") == "01 Jul 2026, 11:00"  # summer time

@@ -10,7 +10,7 @@
   <li class="garage-row">
     <div class="garage-info">
       <span class="garage-name">{{ gar.name }}</span>
-      <span class="garage-meta"><span class="code">{{ gar.account_code }}</span>, {{ gar.town }}</span>
+      <span class="garage-meta"><span class="code">{{ gar.account_code }}</span>{% if gar.town %}, {{ gar.town }}{% endif %}</span>
       {% if gar.status != 'none' %}<span class="garage-meta">{{ gar.email }}</span>{% endif %}
       <span class="garage-meta">
         {% if gar.status == 'none' %}<span class="status-disabled">No login</span>

@@ -125,3 +125,33 @@ def test_va3_escape_happens_after_squash(app):
     assert part_numbers(app, "_c1") == ["AB_C-1"]
     assert part_numbers(app, "pct%9") == ["PCT%-9"]
     assert "ABXC1" not in part_numbers(app, "a_c1")
+
+
+def test_s5_a_one_character_query_shows_no_results_list(client):
+    html = page(client, "a")
+    assert "Type at least 2 characters" in html
+    assert '<ol class="results">' not in html and "No parts match" not in html
+
+
+def test_search_parts_below_the_minimum_returns_nothing(app):
+    with app.app_context():
+        assert parts.search_parts(get_db(), "a") == ([], False)
+        assert parts.search_parts(get_db(), "  ") == ([], False)
+
+
+def test_wildcard_characters_in_the_query_keep_exact_and_prefix_matches_first(app):
+    """The ORDER BY prefix pattern is escaped too: "_" and "%" are literal, not wildcards."""
+    with app.app_context():
+        db = get_db()
+        insert_part(db, "AB_1", "Underscore part", 100, 1)
+        insert_part(db, "ABX1", "Would match an unescaped underscore", 100, 1)
+        insert_part(db, "ZZ-AB_1", "Contains it, does not start with it", 100, 1)
+        insert_part(db, "AB%7", "Percent part", 100, 1)
+        insert_part(db, "ABQ7", "Would match an unescaped percent", 100, 1)
+        insert_part(db, "AB%70", "Percent prefix", 100, 1)
+        insert_part(db, "ZZ-AB%7", "Contains it, does not start with it", 100, 1)
+    assert part_numbers(app, "ab_1") == ["AB_1", "ZZ-AB_1"]  # exact first, the wildcard look-alike is excluded
+    assert part_numbers(app, "ab%7") == ["AB%7", "AB%70", "ZZ-AB%7"]  # exact, then prefix, then the rest
+    with app.app_context():
+        insert_part(get_db(), "AB_10", "Underscore prefix", 100, 1)
+    assert part_numbers(app, "ab_1") == ["AB_1", "AB_10", "ZZ-AB_1"]

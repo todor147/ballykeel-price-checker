@@ -1,6 +1,5 @@
 """Staff blueprint: dashboard, upload with preview, confirm, discard, restore, parts, rates."""
-from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
-                   request, url_for)
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, url_for
 
 from ballykeel.core.catalogue_diff import build_warnings, is_big_price_change, removals_for_mode
 from ballykeel.core.csv_import import CsvFileError, parse_parts_csv

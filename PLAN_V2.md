@@ -323,7 +323,7 @@ One test `test_full_journey`. App with `WTF_CSRF_ENABLED=True`, `SNAPSHOT_KEEP=2
 
 ### D6. Docs (humanizer on all prose, no em or en dashes)
 - README: features; setup with `requirements-dev.txt`; `python -m pytest` and `ruff check .`; env vars `BALLYKEEL_PROXY_FIX`, `BALLYKEEL_BACKUP_DIR`, `BALLYKEEL_SNAPSHOT_KEEP`; reseed-after-upgrade note; backups section incl. Task Scheduler; local HTTPS (install cryptography, `--cert=adhoc`, `BALLYKEEL_SECURE_COOKIES=1`, browse https://127.0.0.1:5000 not localhost); deployment with `waitress-serve --host 127.0.0.1 --port 8080 --call ballykeel:create_app` behind a TLS reverse proxy with `PROXY_FIX=1`, `SECURE_COOKIES=1`, a secret key and the DB outside the web root; demo script and known limits.
-- BUILD_LOG: decisions 22 to 36, progress per batch, AI mistakes caught.
+- BUILD_LOG: decisions 22 to 38, progress per batch, AI mistakes caught.
 - `docs/SUBMISSION_NOTE.md`: test count, "what I built", next steps: real hosting, scheduled backups, independent security check, IP rate limiting, email reset, staff account management, schema migrations.
 - `docs/MARY_REPLY.md`: undo sentence becomes "Staff can put the catalogue back to how it was before any of the last 20 uploads"; test count; "HTTPS hosting (the app is ready for it), scheduled backups (a backup command is built in)". Recount with `len(text.split())`, must stay under 250.
 

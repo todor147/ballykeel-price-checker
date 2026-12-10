@@ -42,6 +42,14 @@ def import_demo_catalogue(db, staff_id: int) -> int:
     return upload_id
 
 
+def _open_db_or_fail():
+    """get_db(), with a missing database folder shown as a plain command line error."""
+    try:
+        return get_db()
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
 def register(app) -> None:
     @app.cli.command("init-db")
     @click.option("--yes", is_flag=True, help="Do not ask for confirmation.")
@@ -49,6 +57,7 @@ def register(app) -> None:
         """Drop and recreate all tables."""
         if not yes:
             click.confirm("This deletes all data. Continue?", abort=True)
+        _open_db_or_fail()
         init_db()
         click.echo("Database initialised.")
 
@@ -58,8 +67,8 @@ def register(app) -> None:
         """Reset the database and add the demo staff user and garages."""
         if not yes:
             click.confirm("This deletes all data and loads demo data. Continue?", abort=True)
+        db = _open_db_or_fail()
         init_db()
-        db = get_db()
         staff_id = seed_users_and_garages(db, app.config["PASSWORD_HASH_METHOD"])
         upload_id = import_demo_catalogue(db, staff_id)
         click.echo(f"Imported {CATALOGUE_CSV.name} as upload {upload_id}.")
@@ -73,6 +82,7 @@ def register(app) -> None:
                   help="Folder for the backup (default: the BACKUP_DIR setting).")
     def backup_db_command(dest_dir):
         """Write a timestamped copy of the database."""
+        _open_db_or_fail()
         try:
             path = backup_database(dest_dir or app.config["BACKUP_DIR"])
         except ValueError as exc:
@@ -86,6 +96,7 @@ def register(app) -> None:
         """Replace all data with a backup file. Stop the app first."""
         if not yes:
             click.confirm("This replaces all data with the backup. Continue?", abort=True)
+        _open_db_or_fail()
         try:
             safety = restore_database(file, app.config["BACKUP_DIR"])
         except ValueError as exc:
@@ -98,5 +109,5 @@ def register(app) -> None:
     def prune_snapshots_command(keep):
         """Remove saved catalogue copies for older uploads."""
         keep = keep or app.config["SNAPSHOT_KEEP"]
-        removed = uploads.prune_snapshots(get_db(), keep)
+        removed = uploads.prune_snapshots(_open_db_or_fail(), keep)
         click.echo(f"Saved copies kept for the latest {keep} applied uploads. Removed {removed}.")

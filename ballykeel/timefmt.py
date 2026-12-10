@@ -1,5 +1,5 @@
 """Time helpers. Store UTC ISO text in the DB, show Dublin time on screen."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 # Needs the tzdata package on Windows (see requirements.txt).
@@ -8,7 +8,7 @@ DUBLIN = ZoneInfo("Europe/Dublin")
 
 def utc_now() -> datetime:
     """Current time as an aware UTC datetime. Tests patch this to move the clock."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def utc_now_iso() -> str:

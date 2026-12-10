@@ -6,3 +6,6 @@ __pycache__/
 *.sqlite
 *.sqlite-journal
 .env
+.coverage
+htmlcov/
+.ruff_cache/

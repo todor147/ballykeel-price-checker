@@ -1,7 +1,7 @@
 """Login, logout, session and header tests."""
 import re
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 import pytest
@@ -9,7 +9,7 @@ import pytest
 from ballykeel import cli, create_app, timefmt
 from ballykeel.db import get_db, init_db
 from ballykeel.web import auth
-from conftest import BRONZE_LOGIN, STAFF_LOGIN, SILVER_LOGIN, login, logout
+from conftest import BRONZE_LOGIN, SILVER_LOGIN, STAFF_LOGIN, login, logout
 
 
 @pytest.mark.parametrize("creds", [STAFF_LOGIN, BRONZE_LOGIN, SILVER_LOGIN])
@@ -90,7 +90,12 @@ def test_a6_security_headers(client):
     assert "no-store" not in resp.headers.get("Cache-Control", "")
 
     login(client, *SILVER_LOGIN)
-    assert client.get("/prices").headers["Cache-Control"] == "no-store"
+    prices = client.get("/prices")
+    assert prices.headers["Cache-Control"] == "no-store"
+    # The same headers are on a logged-in page, not just the login page.
+    assert prices.headers["X-Frame-Options"] == "DENY"
+    assert "default-src 'self'" in prices.headers["Content-Security-Policy"]
+    assert prices.headers["X-Content-Type-Options"] == "nosniff"
 
 
 def test_seed_users_and_garages_is_all_or_nothing(tmp_path):
@@ -119,7 +124,7 @@ def test_seed_users_and_garages_is_all_or_nothing(tmp_path):
 # ---------- A7: lockout ----------
 
 OBRIEN = SILVER_LOGIN[0]
-T0 = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -242,3 +247,31 @@ def test_a7f_wrong_password_and_unknown_email_each_check_one_hash(app, client, c
     login(client, "nobody@garage.test", "wrong-password")
     with app.app_context():
         assert calls == [auth.dummy_hash()]
+
+
+# ---------- session edge cases and the production hash method ----------
+
+def test_a_session_for_a_user_that_no_longer_exists_is_cleared(client):
+    with client.session_transaction() as sess:
+        sess["user_id"] = 9999
+        sess["session_version"] = 0
+    resp = client.get("/prices")
+    assert resp.status_code == 302 and resp.headers["Location"].endswith("/login")
+    with client.session_transaction() as sess:
+        assert "user_id" not in sess
+
+
+def test_anonymous_home_goes_to_login(client):
+    resp = client.get("/")
+    assert resp.status_code == 302 and resp.headers["Location"].endswith("/login")
+
+
+def test_create_user_without_a_hash_method_uses_scrypt(app):
+    from ballykeel.data import users
+    from ballykeel.db import transaction
+    with app.app_context():
+        db = get_db()
+        with transaction(db):
+            user_id = users.create_user(db, email="prod@garage.test", password="Some-Long-Password-1",
+                                        role="staff", display_name="Prod")
+        assert users.get_by_id(db, user_id)["password_hash"].startswith("scrypt:")

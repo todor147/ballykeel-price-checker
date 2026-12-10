@@ -197,7 +197,7 @@ def apply_upload(db, upload_id: int, *, mode: str, seen_version: int,
             (mode, user_id, now, len(diff.added), len(diff.changed), len(removals),
              version_after, upload_id),
         )
-        if cur.rowcount != 1:
+        if cur.rowcount != 1:  # pragma: no cover - race-only guard: the status check above holds the write lock
             raise UploadNotPending("This upload was already applied or discarded.")
 
         # 9. Last step, AFTER the upload is marked applied, so "the latest N applied uploads"
@@ -334,7 +334,7 @@ def prune_snapshots(db, keep: int) -> int:
 def last_catalogue_change(db):
     """Latest apply or undo as a dict (kind, when, who, filename, id), or None.
 
-    An undone upload counts from its undo time (COALESCE picks rolled_back_at), otherwise
+    A rolled back upload counts from its rollback time (COALESCE picks rolled_back_at), otherwise
     from its apply time. Ties within one second between different uploads fall back to the
     higher id, which is good enough for a display line.
     """
@@ -345,7 +345,7 @@ def last_catalogue_change(db):
     if row is None:
         return None
     if row["rolled_back_at"] is not None:
-        return {"kind": "undone", "when": row["rolled_back_at"],
+        return {"kind": "rolled back", "when": row["rolled_back_at"],
                 "who": row["rolled_back_by_name"], "filename": row["filename"], "id": row["id"]}
     return {"kind": "applied", "when": row["applied_at"],
             "who": row["applied_by_name"], "filename": row["filename"], "id": row["id"]}

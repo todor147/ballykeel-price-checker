@@ -29,18 +29,24 @@ def test_sp3_short_and_no_match_states(client):
 
 
 def test_la1_cards_on_phones_and_table_on_wide_screens(client):
-    """LA1: both layouts are in the page; the stylesheet shows one and display:none hides the other."""
+    """LA1: both layouts are in the page; the stylesheet hides the table on phones and the cards from 48rem."""
+    import re
+    from pathlib import Path
     login(client, *STAFF_LOGIN)
     html = page(client, "brk1042")
     assert '<ul class="part-cards">' in html and 'class="table-wrap part-table"' in html
     card = html.split('<ul class="part-cards">')[1].split("</ul>")[0]
     for text in ("BRK-1042", "22 in stock", "List €48.50", "Bronze (10%)", "€43.65", "Gold (20%)", "€38.80"):
         assert text in card, text
-    from pathlib import Path
     css = (Path(__file__).parents[1] / "ballykeel" / "static" / "css" / "style.css").read_text(encoding="utf-8")
-    assert ".part-table { display: none; }" in css
-    wide = css.split("@media (min-width: 48rem) {\n  .part-cards { display: none; }")[1]
-    assert ".part-table { display: block; }" in wide.split("\n}")[0]
+    # Whitespace-tolerant: phones hide the table by default...
+    assert re.search(r"\.part-table\s*\{\s*display:\s*none;?\s*\}", css)
+    # ...and the 48rem breakpoint swaps them over.
+    blocks = [b for b in re.findall(r"@media\s*\(min-width:\s*48rem\)\s*\{(.*?)\n\}", css, re.S)
+              if "part-cards" in b]
+    assert blocks, "no 48rem rule mentions .part-cards"
+    assert re.search(r"\.part-cards\s*\{\s*display:\s*none;?\s*\}", blocks[0])
+    assert re.search(r"\.part-table\s*\{\s*display:\s*block;?\s*\}", blocks[0])
 
 
 def test_va4_vat_note_and_escaping_on_staff_parts(app, client):
