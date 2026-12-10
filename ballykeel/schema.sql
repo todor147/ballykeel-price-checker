@@ -1,0 +1,105 @@
+DROP TABLE IF EXISTS level_changes;
+DROP TABLE IF EXISTS part_snapshots;
+DROP TABLE IF EXISTS upload_skipped_rows;
+DROP TABLE IF EXISTS upload_rows;
+DROP TABLE IF EXISTS uploads;
+DROP TABLE IF EXISTS catalogue_state;
+DROP TABLE IF EXISTS parts;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS garages;
+
+CREATE TABLE garages (
+  id            INTEGER PRIMARY KEY,
+  account_code  TEXT NOT NULL UNIQUE,
+  name          TEXT NOT NULL,
+  town          TEXT NOT NULL DEFAULT '',
+  price_level   TEXT NOT NULL CHECK (price_level IN ('bronze','silver','gold'))
+);
+
+CREATE TABLE users (
+  id             INTEGER PRIMARY KEY,
+  email          TEXT NOT NULL UNIQUE,          -- stored lower-cased
+  password_hash  TEXT NOT NULL,                 -- werkzeug generate_password_hash
+  role           TEXT NOT NULL CHECK (role IN ('staff','garage')),
+  display_name   TEXT NOT NULL,
+  garage_id      INTEGER REFERENCES garages(id),
+  failed_logins  INTEGER NOT NULL DEFAULT 0,    -- used by stretch S1
+  locked_until   TEXT,                          -- used by stretch S1
+  CHECK ((role = 'garage' AND garage_id IS NOT NULL) OR
+         (role = 'staff'  AND garage_id IS NULL))
+);
+
+CREATE TABLE parts (
+  part_number       TEXT PRIMARY KEY,           -- normalised upper-case
+  description       TEXT NOT NULL,
+  list_price_cents  INTEGER NOT NULL CHECK (list_price_cents > 0),
+  stock             INTEGER NOT NULL CHECK (stock >= 0),
+  updated_at        TEXT NOT NULL
+);
+
+-- Single row. Bumped on every apply and every undo. Used for stale-preview detection.
+CREATE TABLE catalogue_state (
+  id       INTEGER PRIMARY KEY CHECK (id = 1),
+  version  INTEGER NOT NULL
+);
+INSERT INTO catalogue_state (id, version) VALUES (1, 0);
+
+CREATE TABLE uploads (
+  id              INTEGER PRIMARY KEY,
+  filename        TEXT NOT NULL,                -- display only, never used as a path
+  mode            TEXT NOT NULL CHECK (mode IN ('replace','merge')),
+  status          TEXT NOT NULL CHECK (status IN ('pending','applied','rolled_back','discarded')),
+  uploaded_by     INTEGER NOT NULL REFERENCES users(id),
+  uploaded_at     TEXT NOT NULL,
+  data_rows       INTEGER NOT NULL,
+  valid_rows      INTEGER NOT NULL,
+  skipped_rows    INTEGER NOT NULL,
+  blank_rows      INTEGER NOT NULL DEFAULT 0,
+  notes           TEXT NOT NULL DEFAULT '',     -- file-level notes, newline separated
+  applied_by      INTEGER REFERENCES users(id),
+  applied_at      TEXT,
+  added_count     INTEGER,
+  changed_count   INTEGER,
+  removed_count   INTEGER,
+  version_after   INTEGER,                      -- catalogue version produced by applying
+  rolled_back_by  INTEGER REFERENCES users(id),
+  rolled_back_at  TEXT,
+  discarded_by    INTEGER REFERENCES users(id),
+  discarded_at    TEXT
+);
+
+CREATE TABLE upload_rows (            -- staged valid rows of a pending upload
+  upload_id         INTEGER NOT NULL REFERENCES uploads(id),
+  line_no           INTEGER NOT NULL,
+  part_number       TEXT NOT NULL,
+  description       TEXT NOT NULL,
+  list_price_cents  INTEGER NOT NULL,
+  stock             INTEGER NOT NULL,
+  PRIMARY KEY (upload_id, part_number)
+);
+
+CREATE TABLE upload_skipped_rows (
+  upload_id    INTEGER NOT NULL REFERENCES uploads(id),
+  line_no      INTEGER NOT NULL,
+  part_number  TEXT NOT NULL DEFAULT '',
+  reason       TEXT NOT NULL
+);
+
+CREATE TABLE part_snapshots (         -- whole catalogue as it was BEFORE an upload was applied
+  upload_id         INTEGER NOT NULL REFERENCES uploads(id),
+  part_number       TEXT NOT NULL,
+  description       TEXT NOT NULL,
+  list_price_cents  INTEGER NOT NULL,
+  stock             INTEGER NOT NULL,
+  updated_at        TEXT NOT NULL,
+  PRIMARY KEY (upload_id, part_number)
+);
+
+CREATE TABLE level_changes (
+  id          INTEGER PRIMARY KEY,
+  garage_id   INTEGER NOT NULL REFERENCES garages(id),
+  old_level   TEXT NOT NULL,
+  new_level   TEXT NOT NULL,
+  changed_by  INTEGER NOT NULL REFERENCES users(id),
+  changed_at  TEXT NOT NULL
+);

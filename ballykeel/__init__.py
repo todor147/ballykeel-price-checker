@@ -1,0 +1,67 @@
+"""Ballykeel Motor Factors price checker: Flask app factory."""
+import logging
+import os
+import secrets
+from datetime import timedelta
+
+from flask import Flask, g
+from flask_wtf.csrf import CSRFProtect
+
+from ballykeel import db
+from ballykeel.core.pricing import format_eur
+from ballykeel.timefmt import dublin_time
+
+csrf = CSRFProtect()
+
+
+def create_app(test_config=None):
+    app = Flask(__name__, instance_relative_config=True)
+    app.config.from_mapping(
+        SECRET_KEY=os.environ.get("BALLYKEEL_SECRET_KEY"),
+        MAX_CONTENT_LENGTH=2 * 1024 * 1024,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        # Off locally (plain http); set BALLYKEEL_SECURE_COOKIES=1 once served over HTTPS.
+        SESSION_COOKIE_SECURE=os.environ.get("BALLYKEEL_SECURE_COOKIES") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
+        # None = token lasts as long as the session, so an old preview tab still confirms.
+        WTF_CSRF_TIME_LIMIT=None,
+        PASSWORD_HASH_METHOD=None,  # None = werkzeug default (scrypt)
+    )
+    if test_config:
+        app.config.update(test_config)
+
+    if not app.config["SECRET_KEY"]:
+        if not app.config.get("TESTING"):
+            app.logger.warning(
+                "BALLYKEEL_SECRET_KEY not set; using a random key, sessions reset on restart."
+            )
+        app.config["SECRET_KEY"] = secrets.token_hex(32)
+
+    db.init_app(app)
+    csrf.init_app(app)
+    app.jinja_env.filters["eur"] = format_eur
+    app.jinja_env.filters["dublin_time"] = dublin_time
+
+    from ballykeel import cli
+    from ballykeel.web import auth, errors, garage
+    app.register_blueprint(auth.bp)
+    app.register_blueprint(garage.bp)
+    errors.register_error_handlers(app)
+    cli.register(app)
+
+    @app.after_request
+    def security_headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "same-origin"
+        # Everything must come from this site: no inline scripts or styles, no CDNs.
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
+        )
+        # After logout the back button must not show cached prices on a shared PC.
+        if g.get("user") is not None:
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    return app

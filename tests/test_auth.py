@@ -1,0 +1,72 @@
+"""Login, logout, session and header tests."""
+import re
+
+import pytest
+
+from conftest import BRONZE_LOGIN, STAFF_LOGIN, SILVER_LOGIN, login, logout
+
+
+@pytest.mark.parametrize("creds", [STAFF_LOGIN, BRONZE_LOGIN, SILVER_LOGIN])
+def test_a1_good_login_goes_home(client, creds):
+    """A1: login redirects to /, and / sends each role to its own home."""
+    resp = login(client, *creds)
+    assert resp.status_code == 302
+    assert resp.headers["Location"] == "/"
+    home = client.get("/")
+    assert home.status_code == 302
+    expected = "/staff" if creds == STAFF_LOGIN else "/prices"
+    assert home.headers["Location"] == expected
+
+
+def test_a2_wrong_password_and_unknown_email_look_the_same(client):
+    """A2: same status and same message, so emails cannot be guessed."""
+    wrong_pw = login(client, "obrien@garage.test", "not-the-password")
+    unknown = login(client, "nobody@garage.test", "not-the-password")
+    assert wrong_pw.status_code == unknown.status_code == 401
+    for resp in (wrong_pw, unknown):
+        assert b"Email or password is incorrect." in resp.data
+
+
+def test_a3_logout_clears_session(client):
+    """A3: after logout, /prices sends us back to the login page."""
+    login(client, *SILVER_LOGIN)
+    assert client.get("/prices").status_code == 200
+    logout(client)
+    resp = client.get("/prices")
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/login")
+
+
+def test_a4_login_clears_existing_session_keys(client):
+    """A4: anything in the session before login is gone afterwards (no fixation)."""
+    with client.session_transaction() as sess:
+        sess["planted"] = "attacker-value"
+    login(client, *SILVER_LOGIN)
+    with client.session_transaction() as sess:
+        assert "planted" not in sess
+        assert "user_id" in sess
+
+
+def test_a5_csrf_is_enforced(make_app):
+    """A5: POST /login without a token is rejected; with a token it works."""
+    app = make_app(WTF_CSRF_ENABLED=True)
+    client = app.test_client()
+    data = {"email": SILVER_LOGIN[0], "password": SILVER_LOGIN[1]}
+    assert client.post("/login", data=data).status_code == 400
+
+    page = client.get("/login").get_data(as_text=True)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+    resp = client.post("/login", data={**data, "csrf_token": token})
+    assert resp.status_code == 302
+
+
+def test_a6_security_headers(client):
+    """A6: headers on every response, no-store once logged in."""
+    resp = client.get("/login")
+    assert resp.headers["X-Frame-Options"] == "DENY"
+    assert "default-src 'self'" in resp.headers["Content-Security-Policy"]
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert "no-store" not in resp.headers.get("Cache-Control", "")
+
+    login(client, *SILVER_LOGIN)
+    assert client.get("/prices").headers["Cache-Control"] == "no-store"

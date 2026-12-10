@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-IE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Ballykeel Motor Factors{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <a class="wordmark" href="{{ url_for('auth.index') }}">
+      <span class="wordmark-name">BALLYKEEL</span>
+      <span class="wordmark-sub">Motor Factors</span>
+    </a>
+    {% if g.user %}
+    <div class="user-box">
+      <span class="user-name">{{ g.user.display_name }}</span>
+      {% if g.user.role == 'garage' %}
+        <span class="badge badge-{{ g.user.price_level }}">{{ g.user.price_level | capitalize }}</span>
+      {% else %}
+        <span class="badge badge-staff">Staff</span>
+      {% endif %}
+      <form method="post" action="{{ url_for('auth.logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-header btn-small">Log out</button>
+      </form>
+    </div>
+    {% endif %}
+  </header>
+
+  {% if g.user and g.user.role == 'staff' %}
+  {# TODO (step 6): switch these to url_for once the staff blueprint exists. #}
+  <nav class="staff-nav" aria-label="Staff">
+    <a href="/staff"{% if request.path == '/staff' %} aria-current="page"{% endif %}>Dashboard</a>
+    <a href="/staff/upload"{% if request.path == '/staff/upload' %} aria-current="page"{% endif %}>Upload</a>
+    <a href="/staff/uploads"{% if request.path == '/staff/uploads' %} aria-current="page"{% endif %}>History</a>
+    <a href="/staff/garages"{% if request.path == '/staff/garages' %} aria-current="page"{% endif %}>Garages</a>
+  </nav>
+  {% endif %}
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <p class="flash flash-{{ category if category in ('success', 'error', 'info') else 'info' }}" role="status">{{ message }}</p>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+
+  {% block footer %}{% endblock %}
+</body>
+</html>

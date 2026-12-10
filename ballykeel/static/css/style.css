@@ -1,0 +1,259 @@
+/* Ballykeel Motor Factors stylesheet.
+   Plain CSS, no framework, no web fonts (the CSP only allows files from this site).
+   Sections: 1 tokens, 2 base and type, 3 header, 4 layout, 5 buttons, 6 forms,
+   7 flashes and panels, 8 badges, 9 garage results, 10 tables, 11 preview, 12 focus. */
+
+/* 1. Design tokens: every colour and font is defined once here. */
+:root {
+  --ink: #16202A;
+  --paper: #EEF0EC;
+  --card: #FFFFFF;
+  --line: #C5CAC2;
+  --muted: #4D5863;
+  --accent: #F5B700;     /* signal yellow: price ticket, primary button, header rule */
+  --ok: #1D6631;
+  --ok-bg: #DDF0E1;
+  --bad: #A11D17;
+  --bad-bg: #F8DEDC;
+  --warn-bg: #FFF3C7;
+  --warn-border: #B98900;
+  --font-display: "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --font-body: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+}
+
+/* 2. Base and type */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  font-stretch: condensed;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.page-title { font-size: 2.2rem; margin: 1.25rem 0 0.5rem; }
+h2 { font-size: 1.6rem; margin: 1.5rem 0 0.5rem; }
+h3 { font-size: 1.25rem; }
+.lede { margin: 0 0 1.25rem; color: var(--muted); }
+.hint { color: var(--muted); font-size: 0.875rem; }
+a { color: var(--ink); }
+
+/* 3. Header: ink band with a yellow rule underneath */
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--ink);
+  color: #fff;
+  border-bottom: 4px solid var(--accent);
+}
+
+.wordmark { color: #fff; text-decoration: none; display: block; line-height: 1.1; }
+.wordmark-name {
+  display: block;
+  font-family: var(--font-display);
+  font-stretch: condensed;
+  font-weight: 700;
+  font-size: 1.6rem;
+  letter-spacing: 0.04em;
+}
+.wordmark-sub { display: block; font-size: 0.875rem; }
+
+.user-box { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.user-box form { margin: 0; }
+.user-name { font-weight: 600; }
+
+.staff-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  padding: 0.5rem 1rem;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+.staff-nav a { padding: 0.5rem 0; font-weight: 600; text-decoration: none; }
+.staff-nav a[aria-current="page"] { border-bottom: 3px solid var(--accent); }
+
+/* 4. Layout */
+.container { max-width: 60rem; margin: 0 auto; padding: 0 1rem 2rem; }
+.site-footer { max-width: 60rem; margin: 0 auto; padding: 0 1rem 2rem; color: var(--muted); font-size: 0.875rem; }
+
+/* 5. Buttons (all at least 44px tall) */
+.btn {
+  display: inline-block;
+  min-height: 44px;
+  padding: 0.6rem 1.1rem;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn-primary { background: var(--accent); color: var(--ink); }
+.btn-secondary { background: var(--card); color: var(--ink); }
+.btn-danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn-small { padding: 0.4rem 0.8rem; font-size: 0.9375rem; }
+.btn-header { background: transparent; color: #fff; border-color: #fff; }
+
+/* 6. Forms */
+.field { margin-bottom: 1rem; }
+.field label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
+.field input, .field select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--card);
+  font: inherit;
+}
+.field-row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end; }
+.login-form { max-width: 26rem; }
+
+.search-form { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; }
+.search-input {
+  flex: 1 1 14rem;
+  min-height: 56px;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--card);
+  font: inherit;
+  font-size: 1.25rem;
+}
+.search-form .btn { min-height: 56px; }
+
+.choice {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 0.75rem;
+  margin-bottom: 0.5rem;
+  border: 2px solid var(--line);
+  border-radius: 4px;
+  background: var(--card);
+}
+.check { display: flex; gap: 0.5rem; align-items: center; min-height: 44px; }
+
+/* 7. Flashes and panels */
+.flash { margin: 1rem 0; padding: 0.75rem 1rem; border-left: 6px solid; border-radius: 4px; }
+.flash-success { background: var(--ok-bg); border-color: var(--ok); }
+.flash-error { background: var(--bad-bg); border-color: var(--bad); }
+.flash-info { background: var(--card); border-color: var(--ink); }
+
+.panel { padding: 1rem; margin: 1rem 0; background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
+.panel-warn { background: var(--warn-bg); border: 2px solid var(--warn-border); }
+.panel-danger { border: 2px solid var(--bad); }
+.empty { padding: 1rem; background: var(--card); border: 1px dashed var(--line); border-radius: 4px; }
+
+/* 8. Badges: always carry a text label, so colour is never the only cue */
+.badge {
+  display: inline-block;
+  padding: 0.125rem 0.6rem;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.badge-bronze { background: #F2E0CE; color: #7A4A1E; }
+.badge-silver { background: #E1E6EA; color: #3F4A55; }
+.badge-gold { background: #F6E6A6; color: #6B4F00; }
+.badge-staff { background: #fff; color: var(--ink); }
+
+/* 9. Garage results. Mobile: stacked rows with a yellow price ticket. */
+.results { list-style: none; margin: 1rem 0; padding: 0; }
+.results-head { display: none; }
+
+.result {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.25rem 1rem;
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.result-pn { font-family: var(--font-mono); font-weight: 700; grid-column: 1; }
+.result-desc { grid-column: 1; }
+.result-list { grid-column: 1; color: var(--muted); font-size: 0.9375rem; }
+.result-stock { grid-column: 1; justify-self: start; padding: 0.125rem 0.6rem; border-radius: 999px; font-size: 0.9375rem; font-weight: 600; }
+.stock-in { background: var(--ok-bg); color: var(--ok); }
+.stock-out { background: var(--bad-bg); color: var(--bad); }
+
+.ticket {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: start;
+  padding: 0.5rem 0.9rem;
+  background: var(--accent);
+  color: var(--ink);
+  text-align: center;
+}
+.ticket-price { display: block; font-family: var(--font-display); font-stretch: condensed; font-weight: 700; font-size: 1.6rem; line-height: 1.1; }
+.ticket-vat { display: block; font-size: 0.875rem; }
+
+/* Wide screens: one aligned grid row per part, with a header row. */
+@media (min-width: 48rem) {
+  .results-head,
+  .result {
+    display: grid;
+    grid-template-columns: 8rem 1fr 9rem 6rem 8rem;
+    gap: 1rem;
+    align-items: center;
+  }
+  .results-head { padding: 0.25rem 1rem; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+  .result-pn, .result-desc, .result-list, .result-stock, .ticket { grid-column: auto; grid-row: auto; }
+  .ticket { align-self: center; }
+}
+
+/* 10. Tables (staff pages). The wrapper scrolls on phones, not the whole page. */
+.table-wrap { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; background: var(--card); }
+.data-table th, .data-table td { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.data-table th { font-size: 0.875rem; color: var(--muted); }
+.data-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* 11. Upload preview */
+.counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.5rem; margin: 1rem 0; }
+.counts div { padding: 0.5rem 0.75rem; background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
+.counts dt { font-size: 0.875rem; color: var(--muted); }
+.counts dd { margin: 0; font-family: var(--font-display); font-size: 1.6rem; font-weight: 700; }
+
+h2.section-new::before, h2.section-changed::before, h2.section-removed::before, h2.section-skipped::before {
+  content: "";
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.5rem;
+}
+h2.section-new::before { background: var(--ok); }
+h2.section-changed::before { background: var(--warn-border); }
+h2.section-removed::before { background: var(--bad); }
+h2.section-skipped::before { background: var(--muted); }
+.big-change { font-weight: 700; color: var(--bad); }
+.old { color: var(--muted); text-decoration: line-through; }
+.new { font-weight: 700; }
+.more { color: var(--muted); font-style: italic; }
+
+/* 12. Focus: a thick ink outline with a yellow halo, white on the dark header */
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--accent);
+}
+.site-header :focus-visible { outline-color: #fff; }

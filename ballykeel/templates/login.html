@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Log in - Ballykeel Motor Factors{% endblock %}
+{% block content %}
+<h1 class="page-title">Log in</h1>
+<p class="lede">Accounts are set up by Ballykeel. Phone the counter for help.</p>
+
+{% if error %}
+  <p class="flash flash-error" role="alert">{{ error }}</p>
+{% endif %}
+
+<form method="post" action="{{ url_for('auth.login') }}" class="panel login-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" value="{{ email }}" autocomplete="username" required autofocus>
+  </div>
+  <div class="field">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+  </div>
+  <button type="submit" class="btn btn-primary">Log in</button>
+</form>
+{% endblock %}

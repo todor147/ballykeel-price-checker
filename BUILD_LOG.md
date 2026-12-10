@@ -42,3 +42,4 @@ The full reasoning is in PLAN.md section 11. In brief:
 - Step 1 (core/pricing.py + tests): done, 14 tests green.
 - Step 2 (core/csv_import.py + tests): done. Sample file gives the 4 expected rows and skipped lines 2, 7, 8; parts_bad_rows.csv gives 3 valid, 14 skipped, 1 blank.
 - Step 3 (core/catalogue_diff.py + tests): done. 73 tests green in total.
+- Step 4 (app factory, db, auth, seed, base templates, CSS, test_auth): done. A placeholder `garage.prices` route exists until step 5. The full stylesheet and favicon were written in this step because base.html needs them.
