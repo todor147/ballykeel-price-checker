@@ -29,13 +29,3 @@ def create_user(db, *, email, password, role, display_name, garage_id=None, hash
         (email.strip().lower(), password_hash, role, display_name, garage_id),
     )
     return cur.lastrowid
-
-
-# Reserved for the login lockout stretch goal (S1), not built yet.
-def record_failed_login(db, user_id: int) -> None:
-    db.execute("UPDATE users SET failed_logins = failed_logins + 1 WHERE id = ?", (user_id,))
-
-
-# Reserved for the login lockout stretch goal (S1), not built yet.
-def reset_failed_logins(db, user_id: int) -> None:
-    db.execute("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?", (user_id,))

@@ -211,7 +211,7 @@ def discard_upload(db, upload_id: int, user_id: int) -> None:
             raise UploadNotPending("This upload was already applied or discarded.")
 
 
-def undoable_upload_id(db) -> int | None:
+def _latest_apply_id(db) -> int | None:
     """The upload that can be undone now: the latest applied one, if nothing changed after it."""
     row = db.execute(
         "SELECT id, version_after FROM uploads WHERE status = 'applied' "
@@ -220,6 +220,26 @@ def undoable_upload_id(db) -> int | None:
     if row is None or row["version_after"] != current_version(db):
         return None
     return row["id"]
+
+
+def _has_snapshot(db, upload_id: int) -> bool:
+    """True if this upload saved at least one part before it ran.
+
+    The very first upload (the seed import) starts from an empty catalogue, so its
+    snapshot is empty. Restoring an empty snapshot would wipe every part.
+    """
+    row = db.execute(
+        "SELECT 1 FROM part_snapshots WHERE upload_id = ? LIMIT 1", (upload_id,)
+    ).fetchone()
+    return row is not None
+
+
+def undoable_upload_id(db) -> int | None:
+    """The upload staff may undo now, or None. It must be the latest change and restorable."""
+    upload_id = _latest_apply_id(db)
+    if upload_id is not None and _has_snapshot(db, upload_id):
+        return upload_id
+    return None
 
 
 def last_catalogue_change(db):
@@ -248,9 +268,16 @@ def rollback_upload(db, upload_id: int, user_id: int) -> None:
         now = utc_now_iso()
         # Only the newest catalogue change can be undone. If anything was applied after it,
         # the snapshot is out of date and restoring it would wipe that later work.
-        if upload_id != undoable_upload_id(db):
+        if upload_id != _latest_apply_id(db):
             raise CannotUndo(
                 "This upload can't be undone. Only the latest change to the catalogue can be undone."
+            )
+        # An empty snapshot means the catalogue was empty before this upload (the seed
+        # import). Restoring it would delete every part, so refuse.
+        if not _has_snapshot(db, upload_id):
+            raise CannotUndo(
+                "Undoing this upload would leave the catalogue empty, so it can't be undone. "
+                "Upload a corrected file instead."
             )
         db.execute("DELETE FROM parts")
         db.execute(

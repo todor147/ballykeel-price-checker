@@ -2,7 +2,7 @@
 
 ## What I built
 
-A local web app for Ballykeel Motor Factors, in Python, Flask and SQLite. Staff upload a parts CSV and see a preview with new, changed, removed and skipped rows before anything is applied. Warnings must be ticked, bad rows are reported by line, and the latest change can be undone. Garages log in and see their own discounted price (10%, 15% or 20% off list, ex VAT) and exact stock. A garage cannot see another's prices. There are 142 passing tests, and the code is split into core, data and web layers. Setup and demo steps are in the README.
+A local web app for Ballykeel Motor Factors, in Python, Flask and SQLite. Staff upload a parts CSV and see a preview with new, changed, removed and skipped rows before anything is applied. Warnings must be ticked, bad rows are reported by line, and the latest change can be undone. Garages log in and see their own discounted price (10%, 15% or 20% off list, ex VAT) and exact stock. A garage cannot see another's prices. There are 145 passing tests, and the code is split into core, data and web layers. Setup and demo steps are in the README.
 
 ## Next steps
 

@@ -1,12 +1,13 @@
 """Upload, preview, confirm, discard and undo (U1 to U13 in PLAN.md section 8)."""
 import re
+import sqlite3
 
 import pytest
 
 from ballykeel.core.catalogue_diff import build_warnings
 from ballykeel.data import uploads
 from ballykeel.data.parts import load_catalogue
-from ballykeel.db import get_db
+from ballykeel.db import get_db, transaction
 from conftest import SAMPLE, STAFF_LOGIN, csv_bytes, login, upload
 
 SAMPLE_CSV = (SAMPLE / "parts_sample.csv").read_bytes()
@@ -160,6 +161,32 @@ def test_u5_older_upload_cannot_be_undone_after_a_newer_one(app, staff):
     assert status(app, first) == "applied"
 
 
+def test_u5_seed_import_cannot_be_undone(app, staff):
+    """Upload 1 starts from an empty catalogue, so its snapshot is empty. Undoing it would
+    delete every part, so the app must refuse and hide the Undo button."""
+    before = catalogue(app)
+    version_before = version(app)
+    with app.app_context():
+        assert uploads.undoable_upload_id(get_db()) is None
+
+    # No page offers the Undo button.
+    for page in ("/staff", "/staff/uploads", "/staff/uploads/1"):
+        assert "Undo this upload" not in text_of(staff.get(page))
+
+    # Posting the undo directly (bypassing the hidden button) is refused too.
+    resp = staff.post("/staff/uploads/1/undo", data={"confirm_undo": "1"}, follow_redirects=True)
+    assert "would leave the catalogue empty" in text_of(resp)
+    assert catalogue(app) == before
+    assert status(app, 1) == "applied"
+    assert version(app) == version_before
+
+
+def test_u5_confirm_message_offers_undo_only_when_it_is_possible(app, staff):
+    upload_id = stage(staff)
+    resp = confirm(staff, app, upload_id)
+    assert "You can undo this from the dashboard." in text_of(resp)
+
+
 def test_u6_stale_preview_is_rejected(app, staff):
     a = stage(staff)
     seen_by_a = version(app)  # what preview A showed
@@ -248,6 +275,25 @@ def test_u7_double_submit_applies_once(app, staff):
     with app.app_context(), pytest.raises(uploads.UploadNotPending):
         uploads.apply_upload(get_db(), upload_id, mode="merge",
                              seen_version=version_after_first, user_id=1)
+
+
+def test_u7b_begin_immediate_blocks_a_second_writer(app):
+    """Under a plain BEGIN, two staff confirming at once could both read status 'pending'.
+    BEGIN IMMEDIATE takes the write lock at BEGIN, so the second writer waits (here,
+    with timeout=0, it fails at once)."""
+    a = sqlite3.connect(app.config["DATABASE"], isolation_level=None, timeout=0)
+    b = sqlite3.connect(app.config["DATABASE"], isolation_level=None, timeout=0)
+    try:
+        with transaction(a):
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                with transaction(b):
+                    pass
+        # The first transaction has finished, so the lock is free again.
+        with transaction(b):
+            pass
+    finally:
+        a.close()
+        b.close()
 
 
 def test_u8_warnings_need_the_tick_box(app, staff):

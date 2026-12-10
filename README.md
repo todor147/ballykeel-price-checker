@@ -57,7 +57,7 @@ Start the app, then open http://127.0.0.1:5000/ in a browser:
 flask --app ballykeel run --debug
 ```
 
-Run the tests (142 pass):
+Run the tests (145 pass):
 
 ```powershell
 python -m pytest
@@ -158,7 +158,7 @@ The full list of 20, with reasons, is in section 11 of [PLAN.md](PLAN.md). The m
 
 - Local only. There is no HTTPS, so cookies are not `Secure` unless `BALLYKEEL_SECURE_COOKIES=1`. The claim that one garage cannot see another's prices assumes HTTPS once the app is hosted.
 - Undo is single step. If a second upload is applied first, the earlier one cannot be undone from the UI.
-- Undoing upload 1 (the seed import) restores the state before it, so the catalogue becomes empty.
+- The seed import (upload 1) can't be undone, because that would empty the catalogue. Upload a corrected file instead.
 - Files over 2 MB get a "File too large" page (HTTP 413). The Werkzeug development server may reset the connection instead of showing that page for very large uploads in a real browser. The test client confirms the handler works.
 - No password reset, no staff screen for managing garage accounts, no inc-VAT view, and no login lockout.
 - Each applied upload stores a full snapshot of the catalogue. That is fine for a few thousand parts but is not pruned.

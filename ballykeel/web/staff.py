@@ -199,8 +199,12 @@ def confirm(upload_id):
 
     # 5. Success.
     removed = len(removals_for_mode(result, mode))
-    flash(f"Catalogue updated: {len(result.added)} new, {len(result.changed)} changed, "
-          f"{removed} removed. You can undo this from the dashboard.", "success")
+    message = (f"Catalogue updated: {len(result.added)} new, {len(result.changed)} changed, "
+               f"{removed} removed.")
+    # Only promise Undo when it really is available (the seed import can't be undone).
+    if uploads.undoable_upload_id(db) == upload_id:
+        message += " You can undo this from the dashboard."
+    flash(message, "success")
     return redirect(url_for("staff.dashboard"))
 
 

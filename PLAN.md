@@ -715,7 +715,7 @@ Expected: 3 valid (GOOD-001, OK-012 at 1250 cents, DUP-013 once), 14 skipped, 1 
 
 ### `test_csv_import.py` (pure)
 - C1: the sample file gives exactly the 4 expected rows with the right cents and stock, and skipped lines [2, 7, 8] with the stated reasons.
-- C2: a UTF-8 BOM with mixed-case or spaced headers (`"﻿Part Number, Description ,LIST_PRICE,Stock"`) parses.
+- C2: a UTF-8 BOM with mixed-case or spaced headers (`"\ufeffPart Number, Description ,LIST_PRICE,Stock"`) parses.
 - C3: a cp1252 file containing `€` parses, with a note.
 - C4: one test per row-level class (parametrised over the `parts_bad_rows.csv` cases), checking the line number and a reason substring.
 - C5: identical duplicates import once and report the later line.
