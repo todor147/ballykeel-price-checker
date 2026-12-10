@@ -3,6 +3,9 @@ import hashlib
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
 
 from ballykeel.db import get_db
 
@@ -105,3 +108,71 @@ def test_b5_same_second_backup_is_refused_not_overwritten(app, tmp_path, monkeyp
     assert "already exists" in result.output
     assert hashlib.sha256(open(first, "rb").read()).hexdigest() == digest
     assert len(list(folder.iterdir())) == 1
+
+
+# ---- batch C fix round (VC1, VC3) ----
+
+def restore_output(app, path):
+    result = app.test_cli_runner().invoke(args=["restore-db", str(path), "--yes"])
+    assert result.exit_code != 0
+    assert live_parts(app) == 5
+    assert not Path(app.config["BACKUP_DIR"]).exists()  # no safety copy for a refused restore
+    return result.output
+
+
+def test_vc1_an_empty_file_says_it_is_empty(app, tmp_path):
+    empty = tmp_path / "empty.sqlite"
+    empty.write_bytes(b"")
+    out = restore_output(app, empty)
+    assert "That file is empty." in out
+    assert "schema" not in out
+
+
+def test_vc3_a_damaged_backup_is_refused_as_damaged(app, tmp_path):
+    good = make_backup(app, tmp_path / "bk")
+    data = bytearray(open(good, "rb").read())
+    broken = tmp_path / "broken.sqlite"
+    # Keep the 100-byte header so it still looks like a database, scramble everything after it.
+    broken.write_bytes(bytes(data[:100]) + bytes(b ^ 0xFF for b in data[100:]))
+    out = restore_output(app, broken)
+    assert "damaged" in out
+
+
+def test_vc3_default_backup_folder_comes_from_the_env_variable(monkeypatch, tmp_path):
+    from ballykeel import create_app
+    monkeypatch.setenv("BALLYKEEL_BACKUP_DIR", str(tmp_path / "from-env"))
+    app = create_app({"TESTING": True, "SECRET_KEY": "x", "DATABASE": str(tmp_path / "d.sqlite")})
+    assert app.config["BACKUP_DIR"] == str(tmp_path / "from-env")
+
+
+def test_vc3_default_backup_folder_falls_back_to_the_home_folder(monkeypatch, tmp_path):
+    from ballykeel import create_app
+    monkeypatch.delenv("BALLYKEEL_BACKUP_DIR", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    app = create_app({"TESTING": True, "SECRET_KEY": "x", "DATABASE": str(tmp_path / "d.sqlite")})
+    assert app.config["BACKUP_DIR"] == str(tmp_path / "ballykeel-backups")
+
+
+def test_vc3_snapshot_keep_env_is_read_and_a_bad_value_gives_a_clear_error(monkeypatch, tmp_path):
+    from ballykeel import create_app
+    config = {"TESTING": True, "SECRET_KEY": "x", "DATABASE": str(tmp_path / "d.sqlite")}
+    monkeypatch.setenv("BALLYKEEL_SNAPSHOT_KEEP", "7")
+    assert create_app(config).config["SNAPSHOT_KEEP"] == 7
+    monkeypatch.setenv("BALLYKEEL_SNAPSHOT_KEEP", "lots")
+    with pytest.raises(ValueError, match="BALLYKEEL_SNAPSHOT_KEEP must be a whole number"):
+        create_app(config)
+
+
+def test_vc4_restoring_the_live_file_is_refused_before_anything_is_opened(app, monkeypatch):
+    """Without the live-database check this hangs (the backup copies the file onto itself).
+    So assert it fails fast: no connection to the file and no safety copy may be attempted."""
+    from ballykeel import db as db_module
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("the live database was opened or copied before it was refused")
+
+    monkeypatch.setattr(db_module, "_open_read_only", must_not_run)
+    monkeypatch.setattr(db_module, "backup_database", must_not_run)
+    with app.app_context():
+        with pytest.raises(ValueError, match="That is the live database."):
+            db_module.restore_database(app.config["DATABASE"], app.config["BACKUP_DIR"])

@@ -36,6 +36,7 @@ def hash_password(password: str, hash_method=None) -> str:
 
 def create_user(db, *, email, password, role, display_name, garage_id=None, hash_method=None,
                 must_change_password=False) -> int:
+    """Add a user row. Runs inside the caller's transaction."""
     cur = db.execute(
         """INSERT INTO users (email, password_hash, role, display_name, garage_id, must_change_password)
            VALUES (?, ?, ?, ?, ?, ?)""",
@@ -68,7 +69,8 @@ def clear_failed_logins(db, user_id: int) -> None:
 def set_password(db, user_id: int, password: str, *, hash_method=None, must_change: bool) -> None:
     """Store a new password hash, clear any lockout and end every other session.
 
-    One UPDATE, so no transaction of its own; callers that also write an audit row wrap both.
+    Runs inside the caller's transaction. One UPDATE, so no transaction of its own; callers
+    that also write an audit row wrap both.
     """
     db.execute(
         """UPDATE users SET password_hash = ?, must_change_password = ?,

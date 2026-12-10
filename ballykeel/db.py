@@ -86,6 +86,10 @@ def _open_read_only(path: str) -> sqlite3.Connection:
 
 def check_backup_file(path: str) -> None:
     """Raise ValueError (a message for the user) unless path is a usable backup of this app."""
+    # SQLite opens a 0-byte file as a valid empty database, which would give a confusing
+    # "schema 0" message below, so say plainly that the file is empty.
+    if os.path.exists(path) and os.path.getsize(path) == 0:
+        raise ValueError("That file is empty.")
     try:
         with closing(_open_read_only(path)) as conn:
             result = conn.execute("PRAGMA integrity_check").fetchone()[0]

@@ -35,6 +35,7 @@ def current_version(db) -> int:
 
 
 def _bump_version(db) -> int:
+    """Add 1 to the catalogue version and return it. Runs inside the caller's transaction."""
     db.execute("UPDATE catalogue_state SET version = version + 1 WHERE id = 1")
     return current_version(db)
 
@@ -311,8 +312,8 @@ def undoable_upload_id(db) -> int | None:
 
 
 def _prune_snapshots(db, keep: int) -> int:
-    """Drop saved copies for all but the latest `keep` applied uploads. No transaction of its
-    own: apply_upload (or prune_snapshots) supplies it. Returns how many uploads were marked."""
+    """Drop saved copies for all but the latest `keep` applied uploads. Runs inside the
+    caller's transaction: apply_upload (or prune_snapshots) supplies it. Returns how many uploads were marked."""
     cur = db.execute(
         "UPDATE uploads SET snapshot_pruned = 1 "
         "WHERE snapshot_pruned = 0 AND status IN ('applied', 'rolled_back') "

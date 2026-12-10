@@ -15,6 +15,15 @@ from ballykeel.timefmt import dublin_time
 csrf = CSRFProtect()
 
 
+def _snapshot_keep_from_env() -> int:
+    """BALLYKEEL_SNAPSHOT_KEEP as a whole number, or 20 when it is not set."""
+    text = os.environ.get("BALLYKEEL_SNAPSHOT_KEEP") or "20"
+    try:
+        return int(text)
+    except ValueError:
+        raise ValueError(f"BALLYKEEL_SNAPSHOT_KEEP must be a whole number, not {text!r}.") from None
+
+
 def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_mapping(
@@ -29,7 +38,7 @@ def create_app(test_config=None):
         WTF_CSRF_TIME_LIMIT=None,
         PASSWORD_HASH_METHOD=None,  # None = werkzeug default (scrypt)
         # How many of the latest applied uploads keep a saved copy of the catalogue (for restore).
-        SNAPSHOT_KEEP=int(os.environ.get("BALLYKEEL_SNAPSHOT_KEEP") or 20),
+        SNAPSHOT_KEEP=_snapshot_keep_from_env(),
         BACKUP_DIR=os.environ.get("BALLYKEEL_BACKUP_DIR") or str(Path.home() / "ballykeel-backups"),
     )
     if test_config:

@@ -5,6 +5,7 @@ from ballykeel.timefmt import utc_now_iso
 
 
 def create_garage(db, *, account_code, name, town, price_level) -> int:
+    """Add a garage row. Runs inside the caller's transaction."""
     cur = db.execute(
         "INSERT INTO garages (account_code, name, town, price_level) VALUES (?, ?, ?, ?)",
         (account_code, name, town, price_level),

@@ -495,3 +495,9 @@ def test_tf3_each_form_carries_its_mode_the_version_and_a_csrf_token(make_app):
         assert f'name="mode" value="{mode}"' in block
         assert f'name="seen_version" value="{seen}"' in block
         assert 'name="csrf_token" value="' in block
+
+
+def test_vc3_top_panel_explains_the_tick_box(app, staff):
+    upload_id = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]), mode="merge")
+    html = text_of(staff.get(f"/staff/uploads/{upload_id}"))
+    assert "You tick a box next to the button you choose" in html

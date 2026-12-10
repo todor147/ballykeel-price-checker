@@ -33,6 +33,7 @@ def get_garage_account(db, garage_id: int):
 
 
 def _event(db, user_id, action, details, staff_id):
+    """Write one audit row. Runs inside the caller's transaction."""
     db.execute(
         "INSERT INTO account_events (user_id, action, details, done_by, done_at) VALUES (?, ?, ?, ?, ?)",
         (user_id, action, details, staff_id, timefmt.utc_now_iso()),

@@ -2,7 +2,11 @@
 {% block title %}Restore before upload {{ upload.id }} - Ballykeel Motor Factors{% endblock %}
 {% block content %}
 <h1 class="page-title">Restore the catalogue to before upload {{ upload.id }}</h1>
+{% if upload.status == 'applied' %}
 <p class="lede">{{ upload.filename }}, applied by {{ upload.applied_by_name }} on {{ upload.applied_at | dublin_time }}.</p>
+{% else %}
+<p class="lede">{{ upload.filename }}, uploaded by {{ upload.uploaded_by_name }} on {{ upload.uploaded_at | dublin_time }}.</p>
+{% endif %}
 
 {% if blocker %}
   <section class="panel">

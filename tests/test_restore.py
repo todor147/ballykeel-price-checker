@@ -215,3 +215,15 @@ def test_garage_cannot_reach_restore(app):
     c = app.test_client()
     login(c, *GOLD_LOGIN)
     assert c.get("/staff/uploads/1/restore").status_code == 403
+
+
+def test_lc1_restore_page_header_says_uploaded_by_unless_the_upload_is_applied(app, staff):
+    a = apply_file(staff, app, SAMPLE_CSV)
+    assert f", applied by " in restore_page(staff, a)
+    restore(staff, app, a)
+    html = restore_page(staff, a)  # now rolled back
+    assert "applied by" not in html
+    assert "uploaded by Ballykeel Counter" in html
+    pending = int(re.search(r"/(\d+)$", upload(staff, EXTRA_CSV).headers["Location"]).group(1))
+    assert "applied by" not in restore_page(staff, pending)
+    assert "uploaded by" in restore_page(staff, pending)
