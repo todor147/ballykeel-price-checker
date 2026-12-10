@@ -22,6 +22,7 @@
       {% else %}
         <span class="badge badge-staff">Staff</span>
       {% endif %}
+      <a class="btn btn-header btn-small" href="{{ url_for('account.change_password') }}">Change password</a>
       <form method="post" action="{{ url_for('auth.logout') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn btn-header btn-small">Log out</button>
@@ -37,7 +38,7 @@
     <a href="{{ url_for('staff.dashboard') }}"{% if request.endpoint == 'staff.dashboard' %} aria-current="page"{% endif %}>Dashboard</a>
     <a href="{{ url_for('staff.upload_form') }}"{% if request.endpoint == 'staff.upload_form' %} aria-current="page"{% endif %}>Upload</a>
     <a href="{{ url_for('staff.upload_history') }}"{% if request.endpoint == 'staff.upload_history' %} aria-current="page"{% endif %}>History</a>
-    <a href="{{ url_for('staff.garages_page') }}"{% if request.endpoint == 'staff.garages_page' %} aria-current="page"{% endif %}>Garages</a>
+    <a href="{{ url_for('staff_garages.garages_page') }}"{% if request.blueprint == 'staff_garages' %} aria-current="page"{% endif %}>Garages</a>
     <a href="{{ url_for('staff.parts_page') }}"{% if request.endpoint == 'staff.parts_page' %} aria-current="page"{% endif %}>Parts</a>
     <a href="{{ url_for('staff.rates_page') }}"{% if request.endpoint == 'staff.rates_page' %} aria-current="page"{% endif %}>Rates</a>
     </div>

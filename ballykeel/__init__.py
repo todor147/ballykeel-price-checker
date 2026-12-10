@@ -44,10 +44,12 @@ def create_app(test_config=None):
     app.jinja_env.filters["dublin_time"] = dublin_time
 
     from ballykeel import cli
-    from ballykeel.web import auth, errors, garage, staff
+    from ballykeel.web import account, auth, errors, garage, staff, staff_garages
     app.register_blueprint(auth.bp)
     app.register_blueprint(garage.bp)
     app.register_blueprint(staff.bp)
+    app.register_blueprint(staff_garages.bp)
+    app.register_blueprint(account.bp)
     errors.register_error_handlers(app)
     cli.register(app)
 

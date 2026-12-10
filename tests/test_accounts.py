@@ -1,0 +1,299 @@
+"""Staff garage accounts screen: create, edit, disable, unlock, reset (C, E, D, U, RS in PLAN_V2.md)."""
+import re
+import sqlite3
+
+import pytest
+
+from ballykeel.core.accounts import TEMP_PASSWORD_ALPHABET, TEMP_PASSWORD_LENGTH
+from ballykeel.db import get_db
+from conftest import BRONZE_LOGIN, SILVER_LOGIN, STAFF_LOGIN, login
+
+MURPHYS = 1  # garage id, Bronze, login murphys@garage.test
+OBRIEN = 2
+
+NEW = {"account_code": "BK-1004", "name": "Kerry Kars", "town": "Tralee", "price_level": "gold",
+       "email": "kerry@garage.test"}
+
+
+@pytest.fixture
+def staff(client):
+    login(client, *STAFF_LOGIN)
+    return client
+
+
+def q(app, sql, *args):
+    with app.app_context():
+        return get_db().execute(sql, args).fetchall()
+
+
+def temp_password(resp):
+    m = re.search(r"<code>([^<]+)</code>", resp.get_data(as_text=True))
+    assert m, "no temporary password on the page"
+    return m.group(1)
+
+
+def create(staff, **over):
+    return staff.post("/staff/garages/new", data={**NEW, **over})
+
+
+def events(app):
+    return q(app, "SELECT * FROM account_events ORDER BY id")
+
+
+def counts(app):
+    return (q(app, "SELECT COUNT(*) FROM garages")[0][0], q(app, "SELECT COUNT(*) FROM users")[0][0])
+
+
+# ---------- create ----------
+
+def test_c1_create_garage_shows_temp_password_once(app, staff):
+    resp = create(staff)
+    assert resp.status_code == 200
+    pw = temp_password(resp)
+    assert len(pw) == TEMP_PASSWORD_LENGTH and set(pw) <= set(TEMP_PASSWORD_ALPHABET)
+    text = resp.get_data(as_text=True)
+    assert "Temporary password for kerry@garage.test" in text
+    assert "It is shown only once." in text
+    page = staff.get("/staff/garages").get_data(as_text=True)
+    assert "kerry@garage.test" in page and "Kerry Kars" in page
+    assert "Must change password" in page and "Active" in page
+    assert pw not in page
+    ev = events(app)
+    assert len(ev) == 1 and ev[0]["action"] == "created"
+    assert q(app, "SELECT price_level FROM garages WHERE account_code = 'BK-1004'")[0][0] == "gold"
+
+
+def test_c2_duplicate_code_or_email_is_refused(app, staff):
+    before = counts(app)
+    r1 = create(staff, account_code="bk-1001", email="fresh@garage.test")
+    assert r1.status_code == 400 and "Account code BK-1001 is already used." in r1.get_data(as_text=True)
+    r2 = create(staff, email="OBRIEN@garage.test")
+    assert r2.status_code == 400
+    assert "Email obrien@garage.test is already used by another login." in r2.get_data(as_text=True)
+    assert counts(app) == before and events(app) == []
+
+
+@pytest.mark.parametrize("field,value,message", [
+    ("account_code", "B", "Account code must be 2 to 20 letters, digits or hyphens, e.g. BK-1004."),
+    ("account_code", "BK 1004", "Account code must be 2 to 20 letters, digits or hyphens, e.g. BK-1004."),
+    ("account_code", "-BK1004", "Account code must be 2 to 20 letters, digits or hyphens, e.g. BK-1004."),
+    ("account_code", "A" * 21, "Account code must be 2 to 20 letters, digits or hyphens, e.g. BK-1004."),
+    ("name", "  ", "Enter the garage name."),
+    ("name", "N" * 101, "Garage name must be 100 characters or fewer."),
+    ("town", "T" * 61, "Town must be 60 characters or fewer."),
+    ("price_level", "platinum", "Choose Bronze, Silver or Gold."),
+    ("email", "not-an-email", "Enter a valid email address."),
+    ("email", "a@b", "Enter a valid email address."),
+    ("email", "a" * 250 + "@b.ie", "Enter a valid email address."),
+])
+def test_c3_each_invalid_field_message(app, staff, field, value, message):
+    before = counts(app)
+    resp = create(staff, **{field: value})
+    assert resp.status_code == 400
+    assert message in resp.get_data(as_text=True)
+    assert counts(app) == before
+
+
+def test_c4_name_is_escaped(app, staff):
+    create(staff, name="<b>Bold</b> Motors")
+    page = staff.get("/staff/garages").get_data(as_text=True)
+    assert "&lt;b&gt;Bold&lt;/b&gt; Motors" in page
+    assert "<b>Bold</b>" not in page
+
+
+def test_c5_second_login_for_a_garage_is_refused_by_the_database(app):
+    with app.app_context():
+        with pytest.raises(sqlite3.IntegrityError):
+            get_db().execute(
+                "INSERT INTO users (email, password_hash, role, display_name, garage_id) "
+                "VALUES ('second@garage.test', 'x', 'garage', 'Second', ?)", (MURPHYS,))
+
+
+# ---------- edit ----------
+
+def test_e1_edit_details(app, staff):
+    resp = staff.post(f"/staff/garages/{MURPHYS}/details",
+                      data={"name": "Murphy Autos", "town": "Cork", "email": "NEW@garage.test"},
+                      follow_redirects=True)
+    assert "Details saved for Murphy Autos." in resp.get_data(as_text=True)
+    ev = events(app)
+    assert [e["action"] for e in ev] == ["details_changed"]
+    assert "email murphys@garage.test -> new@garage.test" in ev[0]["details"]
+    other = app.test_client()
+    assert login(other, *BRONZE_LOGIN).status_code == 401
+    assert login(other, "new@garage.test", BRONZE_LOGIN[1]).status_code == 302
+    assert "Murphy Autos" in other.get("/prices").get_data(as_text=True)
+    assert q(app, "SELECT display_name FROM users WHERE garage_id = ?", MURPHYS)[0][0] == "Murphy Autos"
+
+
+def test_e1_no_change_writes_nothing(app, staff):
+    resp = staff.post(f"/staff/garages/{MURPHYS}/details",
+                      data={"name": "Murphy's Garage", "town": "Mallow", "email": "murphys@garage.test"},
+                      follow_redirects=True)
+    assert "No change" in resp.get_data(as_text=True)
+    assert events(app) == []
+
+
+def test_e2_duplicate_email_refused(app, staff):
+    resp = staff.post(f"/staff/garages/{MURPHYS}/details",
+                      data={"name": "Murphy's Garage", "town": "Mallow", "email": "obrien@garage.test"})
+    assert resp.status_code == 400
+    assert "already used by another login" in resp.get_data(as_text=True)
+    assert q(app, "SELECT email FROM users WHERE garage_id = ?", MURPHYS)[0][0] == "murphys@garage.test"
+
+
+@pytest.mark.parametrize("method,suffix", [
+    ("GET", ""), ("POST", "/details"), ("POST", "/disable"), ("POST", "/enable"),
+    ("POST", "/unlock"), ("POST", "/reset-password"),
+])
+def test_e3_unknown_id_is_404(staff, method, suffix):
+    resp = staff.open(f"/staff/garages/999{suffix}", method=method,
+                      data={"name": "x", "email": "x@y.ie", "confirm_reset": "1"})
+    assert resp.status_code == 404
+
+
+def test_manage_page_shows_status_and_controls(staff):
+    text = staff.get(f"/staff/garages/{MURPHYS}").get_data(as_text=True)
+    assert "Murphy&#39;s Garage" in text and "Turn login off" in text
+    assert 'name="confirm_reset"' in text and "required" in text
+    assert "Unlock" not in text  # nothing to unlock
+
+
+# ---------- disable and enable ----------
+
+def test_d1_disabled_login_fails_with_the_generic_message(app, staff):
+    staff.post(f"/staff/garages/{MURPHYS}/disable")
+    resp = login(app.test_client(), *BRONZE_LOGIN)
+    assert resp.status_code == 401
+    assert b"Email or password is incorrect." in resp.data
+
+
+def test_d2_live_session_ends_on_next_request(app, staff):
+    garage = app.test_client()
+    login(garage, *BRONZE_LOGIN)
+    assert garage.get("/prices").status_code == 200
+    resp = staff.post(f"/staff/garages/{MURPHYS}/disable", follow_redirects=True)
+    assert "Login turned off for Murphy&#39;s Garage. They are logged out on their next click." in resp.get_data(as_text=True)
+    nxt = garage.get("/prices")
+    assert nxt.status_code == 302 and nxt.headers["Location"].endswith("/login")
+
+
+def test_d3_enable_lets_the_garage_in_again(app, staff):
+    staff.post(f"/staff/garages/{MURPHYS}/disable")
+    resp = staff.post(f"/staff/garages/{MURPHYS}/enable", follow_redirects=True)
+    assert "Login turned on for" in resp.get_data(as_text=True)
+    assert login(app.test_client(), *BRONZE_LOGIN).status_code == 302
+    assert [e["action"] for e in events(app)] == ["disabled", "enabled"]
+
+
+def test_disable_page_shows_disabled_status(staff):
+    staff.post(f"/staff/garages/{MURPHYS}/disable")
+    assert "Disabled" in staff.get("/staff/garages").get_data(as_text=True)
+
+
+# ---------- unlock ----------
+
+def lock(client, email=SILVER_LOGIN[0]):
+    for _ in range(5):
+        login(client, email, "wrong-password")
+
+
+def test_u1_staff_unlock_lets_the_garage_in_at_once(app, staff):
+    garage = app.test_client()
+    lock(garage)
+    assert login(garage, *SILVER_LOGIN).status_code == 401
+    page = staff.get("/staff/garages").get_data(as_text=True)
+    assert "Locked until" in page
+    assert "Unlock" in staff.get(f"/staff/garages/{OBRIEN}").get_data(as_text=True)
+    resp = staff.post(f"/staff/garages/{OBRIEN}/unlock", follow_redirects=True)
+    assert "can log in again." in resp.get_data(as_text=True)
+    assert login(garage, *SILVER_LOGIN).status_code == 302
+    assert [e["action"] for e in events(app)] == ["unlocked"]
+
+
+def test_unlock_when_not_locked(app, staff):
+    resp = staff.post(f"/staff/garages/{OBRIEN}/unlock", follow_redirects=True)
+    assert "This account was not locked." in resp.get_data(as_text=True)
+    assert events(app) == []
+
+
+# ---------- reset ----------
+
+def reset(staff, garage_id=OBRIEN, tick=True):
+    return staff.post(f"/staff/garages/{garage_id}/reset-password",
+                      data={"confirm_reset": "1"} if tick else {})
+
+
+def test_rs1_reset_then_gate_then_change(app, staff):
+    resp = reset(staff)
+    assert resp.status_code == 200
+    pw = temp_password(resp)
+    garage = app.test_client()
+    assert login(garage, *SILVER_LOGIN).status_code == 401
+    assert login(garage, SILVER_LOGIN[0], pw).status_code == 302
+    for path in ("/prices", "/", "/staff/garages", "/nonexistent"):
+        r = garage.get(path)
+        assert r.status_code == 302 and r.headers["Location"].endswith("/account/password"), path
+    assert garage.get("/account/password").status_code == 200
+    assert "You must choose a new password before you continue." in garage.get("/account/password").get_data(as_text=True)
+    assert garage.get("/static/css/style.css").status_code == 200
+    out = garage.post("/logout")
+    assert out.status_code == 302 and out.headers["Location"].endswith("/login")
+
+    login(garage, SILVER_LOGIN[0], pw)
+    done = garage.post("/account/password", data={
+        "current_password": pw, "new_password": "A brand new phrase 42", "confirm_password": "A brand new phrase 42"})
+    assert done.status_code == 302
+    assert garage.get("/prices").status_code == 200
+    assert q(app, "SELECT must_change_password FROM users WHERE garage_id = ?", OBRIEN)[0][0] == 0
+
+
+def test_rs2_reset_ends_the_garages_existing_session(app, staff):
+    garage = app.test_client()
+    login(garage, *SILVER_LOGIN)
+    assert garage.get("/prices").status_code == 200
+    reset(staff)
+    r = garage.get("/prices")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/login")
+
+
+def test_rs3_no_tick_changes_nothing(app, staff):
+    before = q(app, "SELECT password_hash, session_version FROM users WHERE garage_id = ?", OBRIEN)[0]
+    resp = reset(staff, tick=False)
+    assert resp.status_code == 302
+    assert "Tick the box to confirm the reset." in staff.get(resp.headers["Location"]).get_data(as_text=True)
+    assert q(app, "SELECT password_hash, session_version FROM users WHERE garage_id = ?", OBRIEN)[0] == before
+    assert events(app) == []
+
+
+def test_rs4_temp_password_is_never_stored_flashed_or_in_the_session(app, staff):
+    pw = temp_password(reset(staff))
+    with app.app_context():
+        db = get_db()
+        for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+            for row in db.execute(f"SELECT * FROM {table}").fetchall():
+                assert not any(pw in str(v) for v in tuple(row)), table
+    with staff.session_transaction() as sess:
+        assert pw not in str(dict(sess))
+        assert "_flashes" not in sess
+    assert pw not in staff.get("/staff/garages").get_data(as_text=True)
+    ev = events(app)
+    assert ev[-1]["action"] == "password_reset" and ev[-1]["details"] == ""
+
+
+def test_rs5_reset_clears_lockout(app, staff):
+    garage = app.test_client()
+    lock(garage)
+    pw = temp_password(reset(staff))
+    r = q(app, "SELECT failed_logins, locked_until, must_change_password FROM users WHERE garage_id = ?", OBRIEN)[0]
+    assert r["failed_logins"] == 0 and r["locked_until"] is None and r["must_change_password"] == 1
+    assert login(garage, SILVER_LOGIN[0], pw).status_code == 302
+
+
+def test_temp_password_page_is_no_store(staff):
+    assert reset(staff).headers["Cache-Control"] == "no-store"
+
+
+def test_level_route_still_works_at_the_new_blueprint(app, staff):
+    resp = staff.post(f"/staff/garages/{MURPHYS}/level", data={"level": "gold"}, follow_redirects=True)
+    assert "moved from Bronze to Gold" in resp.get_data(as_text=True)

@@ -3,6 +3,8 @@ from flask import (Blueprint, abort, flash, g, redirect, render_template,
                    request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from ballykeel import timefmt
+from ballykeel.core.accounts import is_locked
 from ballykeel.data import users
 from ballykeel.db import get_db
 
@@ -16,16 +18,37 @@ DUMMY_HASH = generate_password_hash("not-a-real-password")
 GENERIC_LOGIN_ERROR = "Email or password is incorrect."
 
 
+# The only pages a user who must change their password may reach.
+GATE_ALLOWED_ENDPOINTS = {"account.change_password", "auth.logout", "static"}
+
+
 @bp.before_app_request
 def load_logged_in_user():
-    """Runs before every request. Puts the current user (or None) on g.user."""
+    """Runs before every request. Puts the current user (or None) on g.user.
+
+    Ends the session if the user is gone, turned off, or the password changed since the
+    session started. Then sends a user who must change their password to the change page.
+    """
     user_id = session.get("user_id")
     g.user = None
     if user_id is not None:
-        g.user = users.get_session_user(get_db(), user_id)
-        if g.user is None:
-            # The id in the cookie no longer matches a user, so drop the stale session.
+        user = users.get_session_user(get_db(), user_id)
+        if (user is None or not user["is_active"]
+                or session.get("session_version") != user["session_version"]):
             session.clear()
+        else:
+            g.user = user
+    if (g.user is not None and g.user["must_change_password"]
+            and request.endpoint not in GATE_ALLOWED_ENDPOINTS):
+        return redirect(url_for("account.change_password"))
+    return None
+
+
+def require_login():
+    """Blueprint guard: anonymous -> login page."""
+    if g.user is None:
+        return redirect(url_for("auth.login"))
+    return None
 
 
 def home_url(user) -> str:
@@ -63,20 +86,30 @@ def login():
 
     email = request.form.get("email", "").strip().lower()
     password = request.form.get("password", "")
-    user = users.get_by_email(get_db(), email)
+    db = get_db()
+    now = timefmt.utc_now()
+    user = users.get_by_email(db, email)
+    ok = False
     if user is None:
         check_password_hash(DUMMY_HASH, password)  # burn the same time, ignore the result
-        ok = False
+    elif is_locked(user["locked_until"], now):
+        # Still run the real check so a locked account takes as long as any other,
+        # but ignore the result. The attempt is not counted and the lock is not extended.
+        check_password_hash(user["password_hash"], password)
+    elif not check_password_hash(user["password_hash"], password):
+        users.record_failed_login(db, user["id"], now)
     else:
-        ok = check_password_hash(user["password_hash"], password)
+        ok = bool(user["is_active"])  # right password on a turned-off login still fails
     if not ok:
-        # One message for both cases so the page never reveals which emails exist.
+        # One message for every failure so the page never reveals which emails exist.
         return render_template("login.html", email=email, error=GENERIC_LOGIN_ERROR), 401
 
+    users.clear_failed_logins(db, user["id"])
     # Clear first: any session id an attacker planted before login is thrown away
     # (prevents session fixation). It also rotates the CSRF token.
     session.clear()
     session["user_id"] = user["id"]
+    session["session_version"] = user["session_version"]
     session.permanent = True
     # No "next" parameter on purpose, so there is no open redirect to abuse.
     return redirect(url_for("auth.index"))

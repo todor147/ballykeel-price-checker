@@ -1,11 +1,11 @@
-"""Staff blueprint: dashboard, upload with preview, confirm, discard, undo, garage levels."""
+"""Staff blueprint: dashboard, upload with preview, confirm, discard, undo, parts, rates."""
 from flask import (Blueprint, abort, flash, g, redirect, render_template,
                    request, url_for)
 
 from ballykeel.core.catalogue_diff import build_warnings, is_big_price_change, removals_for_mode
 from ballykeel.core.csv_import import CsvFileError, parse_parts_csv
 from ballykeel.core.pricing import LEVEL_LABELS, LEVELS, format_eur, net_price, parse_rates
-from ballykeel.data import garages, parts, rates, uploads
+from ballykeel.data import parts, rates, uploads
 from ballykeel.db import get_db
 from ballykeel.web.auth import require_role
 
@@ -233,43 +233,6 @@ def undo(upload_id):
         return redirect(url_for("staff.dashboard"))
     flash(f"Upload {upload_id} undone. The catalogue is back as it was before it.", "success")
     return redirect(url_for("staff.dashboard"))
-
-
-# ---------- garages and price levels ----------
-
-def _garages_page(status=200):
-    db = get_db()
-    return render_template(
-        "staff/garages.html",
-        garages=garages.list_garages(db),
-        levels=[(key, LEVEL_LABELS[key], pct) for key, pct in rates.get_rates(db).items()],
-        changes=garages.recent_level_changes(db),
-    ), status
-
-
-@bp.get("/garages")
-def garages_page():
-    return _garages_page()
-
-
-@bp.post("/garages/<int:garage_id>/level")
-def change_garage_level(garage_id):
-    level = request.form.get("level", "")
-    if level not in LEVELS:
-        flash("Choose Bronze, Silver or Gold.", "error")
-        return _garages_page(400)
-    garage = garages.get_garage(get_db(), garage_id)
-    if garage is None:
-        abort(404)
-    # change_level writes the new level and the audit row together in one transaction.
-    # It returns the level the garage had before, or None if nothing changed.
-    old_level = garages.change_level(get_db(), garage_id, level, g.user["id"])
-    if old_level is not None:
-        flash(f"{garage['name']} moved from {LEVEL_LABELS[old_level]} to {LEVEL_LABELS[level]}",
-              "success")
-    else:
-        flash("No change", "info")
-    return redirect(url_for("staff.garages_page"))
 
 
 # ---------- parts search (staff) ----------

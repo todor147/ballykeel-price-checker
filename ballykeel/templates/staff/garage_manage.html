@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}{{ acct.name }} - Ballykeel Motor Factors{% endblock %}
+{% block content %}
+<h1 class="page-title">{{ acct.name }}</h1>
+<p class="lede"><span class="code">{{ acct.account_code }}</span>, {{ acct.price_level | capitalize }} level.
+  <a href="{{ url_for('staff_garages.garages_page') }}">Back to garages</a></p>
+
+{% for e in errors %}
+  <p class="flash flash-error" role="alert">{{ e }}</p>
+{% endfor %}
+
+<section class="panel">
+  <h2>Login status</h2>
+  <p>
+    {% if acct.status == 'disabled' %}<span class="status-disabled">Disabled</span>
+    {% elif acct.status == 'locked' %}<span class="status-locked">Locked until {{ acct.locked_until | dublin_time }}</span>
+    {% else %}Active{% endif %}
+    {% if acct.must_change_password %}<span class="hint">Must change password at next login.</span>{% endif %}
+  </p>
+  <div class="action-row">
+    {% if acct.is_active %}
+    <form method="post" action="{{ url_for('staff_garages.garage_disable', garage_id=acct.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-danger">Turn login off</button>
+    </form>
+    {% else %}
+    <form method="post" action="{{ url_for('staff_garages.garage_enable', garage_id=acct.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-primary">Turn login on</button>
+    </form>
+    {% endif %}
+    {% if show_unlock %}
+    <form method="post" action="{{ url_for('staff_garages.garage_unlock', garage_id=acct.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-secondary">Unlock</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+<form method="post" action="{{ url_for('staff_garages.garage_details', garage_id=acct.id) }}" class="panel login-form">
+  <h2>Details</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="name">Garage name</label>
+    <input id="name" name="name" type="text" maxlength="100" required value="{{ values.name }}">
+  </div>
+  <div class="field">
+    <label for="town">Town</label>
+    <input id="town" name="town" type="text" maxlength="60" value="{{ values.town }}">
+  </div>
+  <div class="field">
+    <label for="email">Login email</label>
+    <input id="email" name="email" type="email" maxlength="254" autocomplete="off" required value="{{ values.email }}">
+  </div>
+  <button type="submit" class="btn btn-primary">Save details</button>
+</form>
+
+<form method="post" action="{{ url_for('staff_garages.garage_reset_password', garage_id=acct.id) }}" class="panel panel-danger">
+  <h2>Reset password</h2>
+  <p>Makes a new temporary password and logs the garage out everywhere. It also clears any lock.</p>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="check"><input type="checkbox" name="confirm_reset" value="1" required> I want to reset the password for {{ acct.name }}</label>
+  <button type="submit" class="btn btn-danger">Reset password</button>
+</form>
+
+<h2>Recent account changes</h2>
+{% if events %}
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr><th>When</th><th>What</th><th>Details</th><th>Done by</th></tr>
+    </thead>
+    <tbody>
+      {% for e in events %}
+      <tr>
+        <td class="when">{{ e.done_at | dublin_time }}</td>
+        <td>{{ event_labels.get(e.action, e.action) }}</td>
+        <td>{{ e.details }}</td>
+        <td>{{ e.staff_name }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+  <p class="empty">No account changes yet.</p>
+{% endif %}
+{% endblock %}

@@ -1,11 +1,12 @@
 """Login, logout, session and header tests."""
 import re
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import pytest
 
-from ballykeel import cli, create_app
+from ballykeel import cli, create_app, timefmt
 from ballykeel.db import get_db, init_db
 from ballykeel.web import auth
 from conftest import BRONZE_LOGIN, STAFF_LOGIN, SILVER_LOGIN, login, logout
@@ -112,3 +113,103 @@ def test_seed_users_and_garages_is_all_or_nothing(tmp_path):
                 cli.seed_users_and_garages(db, "pbkdf2:sha256:1000")
         assert db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM garages").fetchone()[0] == 0
+
+
+# ---------- A7: lockout ----------
+
+OBRIEN = SILVER_LOGIN[0]
+T0 = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """A movable clock. clock.now = ... changes timefmt.utc_now()."""
+    class Clock:
+        now = T0
+    c = Clock()
+    monkeypatch.setattr(timefmt, "utc_now", lambda: c.now)
+    return c
+
+
+def bad(client, n=1, email=OBRIEN):
+    for _ in range(n):
+        assert login(client, email, "wrong-password").status_code == 401
+
+
+def row(app, email=OBRIEN):
+    with app.app_context():
+        return get_db().execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+
+
+def test_a7a_four_wrong_then_right_succeeds(app, client, clock):
+    bad(client, 4)
+    assert row(app)["failed_logins"] == 4
+    assert login(client, *SILVER_LOGIN).status_code == 302
+    assert row(app)["failed_logins"] == 0
+
+
+def test_a7b_five_wrong_locks_for_15_minutes(app, client, clock):
+    bad(client, 5)
+    r = row(app)
+    assert r["locked_until"] == (T0 + timedelta(minutes=15)).isoformat()
+    assert r["failed_logins"] == 0
+    resp = login(client, *SILVER_LOGIN)
+    assert resp.status_code == 401
+    assert b"Email or password is incorrect." in resp.data
+    with client.session_transaction() as sess:
+        assert "user_id" not in sess
+
+
+def test_a7c_lock_expires_at_exactly_15_minutes(app, client, clock):
+    bad(client, 5)
+    clock.now = T0 + timedelta(minutes=14, seconds=59)
+    assert login(client, *SILVER_LOGIN).status_code == 401
+    clock.now = T0 + timedelta(minutes=15)
+    assert login(client, *SILVER_LOGIN).status_code == 302
+    r = row(app)
+    assert r["failed_logins"] == 0 and r["locked_until"] is None
+
+
+def test_a7d_attempt_while_locked_does_not_extend_lock(app, client, clock):
+    bad(client, 5)
+    before = row(app)["locked_until"]
+    clock.now = T0 + timedelta(minutes=5)
+    bad(client, 1)
+    r = row(app)
+    assert r["locked_until"] == before
+    assert r["failed_logins"] == 0
+
+
+def test_a7e_success_resets_the_counter(app, client, clock):
+    bad(client, 4)
+    assert login(client, *SILVER_LOGIN).status_code == 302
+    client.post("/logout")
+    bad(client, 4)
+    assert row(app)["locked_until"] is None
+    assert login(client, *SILVER_LOGIN).status_code == 302
+
+
+def test_a7f_locked_login_checks_the_real_hash_once(app, client, clock, monkeypatch):
+    bad(client, 5)
+    calls = []
+    real_check = auth.check_password_hash
+
+    def recording(hash_value, password):
+        calls.append(hash_value)
+        return real_check(hash_value, password)
+    monkeypatch.setattr(auth, "check_password_hash", recording)
+    login(client, *SILVER_LOGIN)
+    assert calls == [row(app)["password_hash"]]
+
+
+def test_a7g_login_page_shows_the_lockout_sentence(client):
+    assert b"After 5 wrong attempts an account is paused for 15 minutes." in client.get("/login").data
+
+
+def test_a7h_unknown_emails_write_nothing(app, client, clock):
+    with app.app_context():
+        before = [tuple(r) for r in get_db().execute("SELECT * FROM users ORDER BY id")]
+    bad(client, 7, email="nobody@garage.test")
+    with app.app_context():
+        after = [tuple(r) for r in get_db().execute("SELECT * FROM users ORDER BY id")]
+    assert before == after

@@ -55,6 +55,10 @@ def staff_requests():
         ("POST", "/staff/upload"), ("POST", "/staff/uploads/1/confirm"),
         ("POST", "/staff/uploads/1/undo"), ("POST", "/staff/garages/1/level"),
         ("GET", "/staff/parts"), ("GET", "/staff/rates"), ("POST", "/staff/rates"),
+        ("GET", "/staff/garages/new"), ("POST", "/staff/garages/new"),
+        ("GET", "/staff/garages/1"), ("POST", "/staff/garages/1/details"),
+        ("POST", "/staff/garages/1/disable"), ("POST", "/staff/garages/1/enable"),
+        ("POST", "/staff/garages/1/unlock"), ("POST", "/staff/garages/1/reset-password"),
     ]
 
 
@@ -69,6 +73,14 @@ def test_i5_garage_gets_403_on_staff_urls(app, client, method, path):
         with app.app_context():
             rows = get_db().execute("SELECT level, percent FROM discount_rates").fetchall()
         assert {r["level"]: r["percent"] for r in rows} == {"bronze": 10, "silver": 15, "gold": 20}
+    if path.startswith("/staff/garages/") and method == "POST":
+        with app.app_context():
+            n_users = get_db().execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            n_garages = get_db().execute("SELECT COUNT(*) FROM garages").fetchone()[0]
+            u = get_db().execute("SELECT is_active, must_change_password, password_hash FROM users WHERE id = 2").fetchone()
+            events = get_db().execute("SELECT COUNT(*) FROM account_events").fetchone()[0]
+        assert (n_users, n_garages, events) == (4, 3, 0)
+        assert u["is_active"] == 1 and u["must_change_password"] == 0
     if path == "/staff/garages/1/level":
         with app.app_context():
             level = get_db().execute("SELECT price_level FROM garages WHERE id = 1").fetchone()[0]
@@ -88,12 +100,12 @@ def test_i7_every_route_needs_login(app, client):
         if rule.endpoint == "static" or rule.endpoint.startswith("auth."):
             continue
         methods = rule.methods - {"HEAD", "OPTIONS"}
-        method = "GET" if "GET" in methods else "POST"
         _domain, path = rule.build({arg: 1 for arg in rule.arguments})
-        resp = client.open(path, method=method)
-        assert resp.status_code == 302, (method, path)
-        assert resp.headers["Location"].endswith("/login"), (method, path)
-        checked += 1
+        for method in sorted(methods):
+            resp = client.open(path, method=method)
+            assert resp.status_code == 302, (method, path)
+            assert resp.headers["Location"].endswith("/login"), (method, path)
+            checked += 1
     assert checked >= 1
 
 

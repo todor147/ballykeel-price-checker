@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS account_events;
 DROP TABLE IF EXISTS rate_changes;
 DROP TABLE IF EXISTS discount_rates;
 DROP TABLE IF EXISTS level_changes;
@@ -25,9 +26,16 @@ CREATE TABLE users (
   role           TEXT NOT NULL CHECK (role IN ('staff','garage')),
   display_name   TEXT NOT NULL,
   garage_id      INTEGER REFERENCES garages(id),
+  is_active             INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
+  must_change_password  INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0,1)),
+  failed_logins         INTEGER NOT NULL DEFAULT 0 CHECK (failed_logins >= 0),
+  locked_until          TEXT,                   -- ISO UTC; login refused until then
+  session_version       INTEGER NOT NULL DEFAULT 0,  -- bumped on every password change
   CHECK ((role = 'garage' AND garage_id IS NOT NULL) OR
          (role = 'staff'  AND garage_id IS NULL))
 );
+-- One login per garage. Staff rows have garage_id NULL and are not affected.
+CREATE UNIQUE INDEX users_one_login_per_garage ON users(garage_id) WHERE garage_id IS NOT NULL;
 
 CREATE TABLE parts (
   part_number       TEXT PRIMARY KEY,           -- normalised upper-case
@@ -119,4 +127,14 @@ CREATE TABLE rate_changes (
   new_percent  INTEGER NOT NULL,
   changed_by   INTEGER NOT NULL REFERENCES users(id),
   changed_at   TEXT NOT NULL
+);
+
+-- Staff actions on garage logins. Details never contain a password.
+CREATE TABLE account_events (
+  id       INTEGER PRIMARY KEY,
+  user_id  INTEGER NOT NULL REFERENCES users(id),
+  action   TEXT NOT NULL CHECK (action IN ('created','details_changed','disabled','enabled','unlocked','password_reset')),
+  details  TEXT NOT NULL DEFAULT '',
+  done_by  INTEGER NOT NULL REFERENCES users(id),
+  done_at  TEXT NOT NULL
 );

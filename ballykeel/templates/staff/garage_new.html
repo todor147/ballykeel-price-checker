@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Add a garage - Ballykeel Motor Factors{% endblock %}
+{% block content %}
+<h1 class="page-title">Add a garage</h1>
+<p class="lede">This creates the garage and its one login. You get a temporary password to give them.</p>
+
+{% for e in errors %}
+  <p class="flash flash-error" role="alert">{{ e }}</p>
+{% endfor %}
+
+<form method="post" action="{{ url_for('staff_garages.garage_new') }}" class="panel login-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="account_code">Account code</label>
+    <input id="account_code" name="account_code" type="text" maxlength="20" required value="{{ values.get('account_code', '') }}">
+  </div>
+  <div class="field">
+    <label for="name">Garage name</label>
+    <input id="name" name="name" type="text" maxlength="100" required value="{{ values.get('name', '') }}">
+  </div>
+  <div class="field">
+    <label for="town">Town</label>
+    <input id="town" name="town" type="text" maxlength="60" value="{{ values.get('town', '') }}">
+  </div>
+  <div class="field">
+    <label for="price_level">Price level</label>
+    <select id="price_level" name="price_level" required>
+      {% for key, label, pct in levels %}
+        <option value="{{ key }}"{% if values.get('price_level') == key %} selected{% endif %}>{{ label }} ({{ pct }}% off)</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="email">Login email</label>
+    <input id="email" name="email" type="email" maxlength="254" autocomplete="off" required value="{{ values.get('email', '') }}">
+  </div>
+  <button type="submit" class="btn btn-primary">Add garage</button>
+  <a class="btn btn-secondary" href="{{ url_for('staff_garages.garages_page') }}">Cancel</a>
+</form>
+{% endblock %}

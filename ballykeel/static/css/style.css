@@ -345,3 +345,23 @@ h2.section-skipped::before { background: var(--muted); }
 .vat-toggle a:first-child { border-radius: 4px 0 0 4px; }
 .vat-toggle a:last-child { border-radius: 0 4px 4px 0; }
 .vat-toggle a[aria-current="true"] { background: var(--ink); color: #fff; }
+
+/* 15. Garage accounts (staff): temporary password, login status, button rows */
+.temp-password { margin: 0.5rem 0; }
+.temp-password code {
+  display: inline-block;
+  padding: 0.5rem 0.9rem;
+  background: var(--card);
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+.status-locked { font-weight: 700; color: #6B4F00; }
+.status-disabled { font-weight: 700; color: var(--bad); }
+.action-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.action-row form { margin: 0; }
+.garage-info a { display: inline-block; padding: 0.6rem 0; font-weight: 600; }
