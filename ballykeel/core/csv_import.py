@@ -128,6 +128,10 @@ def _decode(data: bytes, notes: list[str]) -> str:
         return data.decode("utf-8-sig")  # utf-8-sig strips the Excel BOM
     except UnicodeDecodeError:
         pass
+    # A BOM followed by non-UTF-8 bytes lands here. cp1252 would turn the BOM into the
+    # three characters "ï»¿", so cut it off first.
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
     try:
         text = data.decode("cp1252")
     except UnicodeDecodeError:
@@ -136,14 +140,28 @@ def _decode(data: bytes, notes: list[str]) -> str:
     return text
 
 
+def _quote_error_message(line_no: int) -> str:
+    return (
+        f"Line {line_no} has a quote mark that is not closed or is in the wrong place. "
+        "Check that line in Excel and save again."
+    )
+
+
 def _read_header(reader, notes: list[str]) -> dict[str, int]:
     """Read and check line 1. Returns {normalised column name: index}."""
     try:
         raw_header = next(reader)
     except StopIteration:
         raise CsvFileError("The file is empty.") from None
-    except csv.Error as exc:
-        raise CsvFileError(f"The file could not be read as CSV: {exc}") from None
+    except csv.Error:
+        raise CsvFileError(_quote_error_message(1)) from None
+
+    if all(h.strip() == "" for h in raw_header):
+        # A blank first line gives an empty header; say so rather than "Found: .".
+        raise CsvFileError(
+            "The first line of the file is empty. The first line should be the "
+            "column names: part_number, description, list_price, stock."
+        )
 
     names = [normalise_header(h) for h in raw_header]
     named = [n for n in names if n]  # ignore empty names from trailing commas
@@ -172,8 +190,12 @@ def parse_parts_csv(data: bytes) -> ParseResult:
     """Parse and validate a parts CSV. Raises CsvFileError for file-level problems."""
     notes: list[str] = []
     text = _decode(data, notes)
-    reader = csv.reader(io.StringIO(text, newline=""))
+    # strict=True makes the reader raise on a broken quote. Without it an unterminated
+    # quote silently swallows every later line into one field, so those rows would
+    # vanish unreported (and in replace mode their parts would be deleted).
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
     columns = _read_header(reader, notes)
+    last_good_line = reader.line_num  # the record that fails starts on the next line
     # Number of fields a row needs, ignoring empty header cells from trailing commas.
     header_len = max(columns.values()) + 1
 
@@ -185,6 +207,7 @@ def parse_parts_csv(data: bytes) -> ParseResult:
     try:
         for fields in reader:
             line_no = reader.line_num  # last physical line of this record
+            last_good_line = line_no
             if all(f.strip() == "" for f in fields):
                 blank_rows += 1
                 continue
@@ -192,8 +215,8 @@ def parse_parts_csv(data: bytes) -> ParseResult:
             if data_rows > MAX_DATA_ROWS:
                 raise CsvFileError(f"Too many rows (more than {MAX_DATA_ROWS:,}).")
             entries.append(_validate_row(line_no, fields, columns, header_len))
-    except csv.Error as exc:
-        raise CsvFileError(f"The file could not be read as CSV: {exc}") from None
+    except csv.Error:
+        raise CsvFileError(_quote_error_message(last_good_line + 1)) from None
 
     if data_rows == 0:
         raise CsvFileError("The file has a header but no parts.")

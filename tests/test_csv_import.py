@@ -226,3 +226,37 @@ def test_parse_stock_bad(text, reason):
 def test_parse_stock_ok():
     assert parse_stock(" 0 ") == 0
     assert parse_stock("1000000") == 1_000_000
+
+
+def test_d1_unterminated_quote_rejects_whole_file():
+    # Without strict mode the open quote swallows the two good rows below it.
+    text = HEADER + 'A-1,"unterminated,1.00,2\nB-2,Good part,2.00,3\nC-3,Another,3.00,4\n'
+    with pytest.raises(CsvFileError) as exc:
+        parse(text)
+    assert "Line 2 has a quote mark" in str(exc.value)
+
+
+def test_d1_quote_in_wrong_place_rejected_with_line_number():
+    text = HEADER + 'A-1,Fine,1.00,2\nB-2,"abc"def,2.00,3\n'
+    with pytest.raises(CsvFileError) as exc:
+        parse(text)
+    assert "Line 3 has a quote mark" in str(exc.value)
+
+
+def test_d1_inch_mark_in_middle_of_field_still_parses():
+    result = parse(HEADER + 'WPR-2400,Wiper blade 24" inch,14.20,0\n')
+    assert result.rows[0].description == 'Wiper blade 24" inch'
+    assert result.rows[0].list_price_cents == 1420
+
+
+def test_d2_bom_then_non_utf8_bytes_has_clean_header():
+    data = b"\xef\xbb\xbf" + "part_number,description,list_price,stock\nA-1,Caf\xe9 part,\x801.00,2\n".encode("latin-1")
+    result = parse_parts_csv(data)  # header must not read as "ï»¿part_number"
+    assert result.rows[0].part_number == "A-1"
+    assert any("Windows-1252" in n for n in result.notes)
+
+
+def test_d3_blank_first_line_gives_clear_message():
+    with pytest.raises(CsvFileError) as exc:
+        parse("\n" + HEADER + "A-1,Part,1.00,1\n")
+    assert "The first line of the file is empty" in str(exc.value)
