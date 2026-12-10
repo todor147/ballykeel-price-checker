@@ -1,0 +1,19 @@
+part_number,description,list_price,stock
+GOOD-001,Valid part for comparison,10.00,5
+,Missing part number,12.00,3
+BAD-002,Price is text,TBC,4
+BAD-003,Negative price,-5.00,4
+BAD-004,Zero price,0.00,4
+BAD-005,Too many decimals,12.345,4
+BAD-006,Negative stock,12.00,-3
+BAD-007,Stock not a whole number,12.00,2.5
+BAD-008,Stock is text,12.00,lots
+BAD-009,Too few columns,12.00
+BAD-010,Too many columns,12.00,4,extra
+BAD-011,,12.00,4
+OK-012,Euro sign and spaces are fine, €12.50 ,7
+DUP-013,Identical duplicate,8.00,2
+DUP-013,Identical duplicate,8.00,2
+BAD-014,Thousands separator,"1,250.00",1
+
+BAD 015!,Odd characters in part number,3.00,1
