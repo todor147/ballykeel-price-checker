@@ -4,8 +4,8 @@ from flask import (Blueprint, abort, flash, g, redirect, render_template,
 
 from ballykeel.core.catalogue_diff import build_warnings, is_big_price_change, removals_for_mode
 from ballykeel.core.csv_import import CsvFileError, parse_parts_csv
-from ballykeel.core.pricing import LEVEL_LABELS, LEVELS, format_eur
-from ballykeel.data import garages, parts, uploads
+from ballykeel.core.pricing import LEVEL_LABELS, LEVELS, format_eur, net_price, parse_rates
+from ballykeel.data import garages, parts, rates, uploads
 from ballykeel.db import get_db
 from ballykeel.web.auth import require_role
 
@@ -242,7 +242,7 @@ def _garages_page(status=200):
     return render_template(
         "staff/garages.html",
         garages=garages.list_garages(db),
-        levels=[(key, LEVEL_LABELS[key], pct) for key, pct in LEVELS.items()],
+        levels=[(key, LEVEL_LABELS[key], pct) for key, pct in rates.get_rates(db).items()],
         changes=garages.recent_level_changes(db),
     ), status
 
@@ -270,3 +270,73 @@ def change_garage_level(garage_id):
     else:
         flash("No change", "info")
     return redirect(url_for("staff.garages_page"))
+
+
+# ---------- parts search (staff) ----------
+
+@bp.get("/parts")
+def parts_page():
+    db = get_db()
+    q = parts.normalise_query(request.args.get("q", ""))
+    current = rates.get_rates(db)
+    state = "hint"
+    results = []
+    more_exist = False
+    if len(q) == 1:
+        state = "short"
+    elif len(q) >= parts.MIN_QUERY_LENGTH:
+        rows, more_exist = parts.search_parts(db, q)
+        for r in rows:
+            stock = r["stock"]
+            results.append({
+                "part_number": r["part_number"],
+                "description": r["description"],
+                "stock_text": "Out of stock" if stock == 0 else f"{stock} in stock",
+                "list_price": format_eur(r["list_price_cents"]),
+                "level_prices": [format_eur(net_price(r["list_price_cents"], current[lv])) for lv in LEVELS],
+            })
+        state = "results" if results else "none"
+    return render_template(
+        "staff/parts.html",
+        q=q,
+        state=state,
+        results=results,
+        more_exist=more_exist,
+        words_ignored=parts.words_ignored(q),
+        max_terms=parts.MAX_TERMS,
+        search_limit=parts.SEARCH_LIMIT,
+        level_headings=[f"{LEVEL_LABELS[lv]} ({current[lv]}%)" for lv in LEVELS],
+    )
+
+
+# ---------- discount rates ----------
+
+def _rates_page(values, errors=(), status=200):
+    db = get_db()
+    return render_template(
+        "staff/rates.html",
+        fields=[(lv, LEVEL_LABELS[lv], values[lv]) for lv in LEVELS],
+        errors=errors,
+        changes=rates.recent_rate_changes(db),
+    ), status
+
+
+@bp.get("/rates")
+def rates_page():
+    return _rates_page(rates.get_rates(get_db()))
+
+
+@bp.post("/rates")
+def rates_save():
+    new, errors = parse_rates(request.form)
+    if errors:
+        # Show what was typed, not the saved values; nothing has been changed.
+        posted = {lv: request.form.get(lv, "") for lv in LEVELS}
+        return _rates_page(posted, errors, 400)
+    changed = rates.update_rates(get_db(), new, g.user["id"])
+    if changed:
+        flash("Discount rates saved. " + "; ".join(
+            f"{LEVEL_LABELS[lv]} {old}% to {nw}%" for lv, old, nw in changed) + ".", "success")
+    else:
+        flash("No change", "info")
+    return redirect(url_for("staff.rates_page"))

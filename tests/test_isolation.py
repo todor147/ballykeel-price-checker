@@ -54,6 +54,7 @@ def staff_requests():
         ("GET", "/staff/uploads/1"), ("GET", "/staff/garages"),
         ("POST", "/staff/upload"), ("POST", "/staff/uploads/1/confirm"),
         ("POST", "/staff/uploads/1/undo"), ("POST", "/staff/garages/1/level"),
+        ("GET", "/staff/parts"), ("GET", "/staff/rates"), ("POST", "/staff/rates"),
     ]
 
 
@@ -62,8 +63,12 @@ def test_i5_garage_gets_403_on_staff_urls(app, client, method, path):
     # Guard against the test passing for a URL that does not exist (a 404 is not a 403).
     app.url_map.bind("localhost").match(path, method=method)
     login(client, *BRONZE_LOGIN)
-    resp = client.open(path, method=method, data={"level": "gold"})
+    resp = client.open(path, method=method, data={"level": "gold", "bronze": "50", "silver": "50", "gold": "50"})
     assert resp.status_code == 403
+    if path == "/staff/rates":
+        with app.app_context():
+            rows = get_db().execute("SELECT level, percent FROM discount_rates").fetchall()
+        assert {r["level"]: r["percent"] for r in rows} == {"bronze": 10, "silver": 15, "gold": 20}
     if path == "/staff/garages/1/level":
         with app.app_context():
             level = get_db().execute("SELECT price_level FROM garages WHERE id = 1").fetchone()[0]

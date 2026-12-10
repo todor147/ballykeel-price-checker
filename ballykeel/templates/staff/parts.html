@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Parts - Ballykeel Motor Factors{% endblock %}
+{% block content %}
+<h1 class="page-title">Parts</h1>
+<p class="lede">Look up a part and see what each level pays. All prices ex VAT.</p>
+
+<form method="get" action="{{ url_for('staff.parts_page') }}" class="search-form" role="search">
+  <label for="q">Part number or description</label>
+  <input id="q" name="q" type="search" class="search-input" value="{{ q }}" autocomplete="off" autofocus>
+  <button type="submit" class="btn btn-primary">Search</button>
+</form>
+
+{% macro words_notice() %}
+  {% if words_ignored %}
+    <p class="hint">Only the first {{ max_terms }} words were used.</p>
+  {% endif %}
+{% endmacro %}
+
+{% if state == 'hint' %}
+  <p class="empty">Search by part number or description, e.g. BRK-1042 or brake pads focus</p>
+{% elif state == 'short' %}
+  <p class="empty">Type at least 2 characters</p>
+{% elif state == 'none' %}
+  {{ words_notice() }}
+  <p class="empty">No parts match '{{ q }}'.</p>
+{% else %}
+  {{ words_notice() }}
+  <div class="table-wrap">
+    <table class="data-table data-table-wide">
+      <thead>
+        <tr>
+          <th>Part no</th><th>Description</th><th>Stock</th><th class="num">List</th>
+          {% for h in level_headings %}<th class="num">{{ h }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in results %}
+        <tr>
+          <td class="pn">{{ r.part_number }}</td>
+          <td>{{ r.description }}</td>
+          <td>{{ r.stock_text }}</td>
+          <td class="num">{{ r.list_price }}</td>
+          {% for p in r.level_prices %}<td class="num">{{ p }}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if more_exist %}
+    <p class="hint">Showing the first {{ search_limit }} results. Add more words to narrow it down.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

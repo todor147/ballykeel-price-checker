@@ -31,6 +31,10 @@ The full reasoning is in PLAN.md section 11. In brief:
 19. Seed imports the demo catalogue through the normal upload code.
 20. Limits: 2 MB per file, 20,000 rows.
 21. Extends decision 13 (same aim as decision 9: no action may empty the catalogue): the seed import (upload 1) can't be undone, because its snapshot is empty and restoring it would leave the catalogue with no parts. The undo button is hidden for it and the undo route refuses with a clear message. Staff upload a corrected file instead.
+22. Discount rates live in the DB, seeded 10/15/20. Supersedes 3.
+23. Rates are whole numbers 0 to 50, not decreasing Bronze to Silver to Gold. Each change writes an audit row and applies from the next request. Core pricing takes the percent as input.
+24. Inc-VAT view via `?vat=inc` at 23%. VAT added to the rounded net unit price, rounded half up again. List price shown inc VAT too in that mode. Amends 2.
+25. Part number search ignores `- . /` and spaces. Descriptions matched as typed.
 
 ## AI mistakes caught
 
@@ -60,3 +64,4 @@ The full reasoning is in PLAN.md section 11. In brief:
 - Review fixes: preview version order, atomicity and undo-staleness tests, dummy-hash test, plus small tidy-ups (one shared big-price-change rule, one last-change query, change_level returns the old level, named fields in the duplicate check, unused require_login removed). 141 tests pass.
 - Final review fixes: truthful submission note, preview race test (U6d), words notice also shown when nothing matches, small tidy-ups. 142 tests pass.
 - Follow-up changes: the seed import can't be undone (test U5 seed test, confirm message only offers Undo when it is possible), BEGIN IMMEDIATE test (U7b), and the unused `failed_logins` and `locked_until` columns plus their two helper functions removed because login lockout (S1) was not built. 145 tests pass. PLAN.md section 4 still describes the old `undoable_upload_id`, and PLAN.md sections 2 and 4 still show the lockout columns and helpers.
+- Batch A (PLAN_V2.md section 2): punctuation-free part number search, staff Parts page, editable discount rates with an audit table and Rates page, inc-VAT view for garages, and the core pricing refactor (`net_price`, `add_vat`, `parse_rates`; `discount_percent` and `price_for_level` removed). The garages page level menu now shows the live rates. New tests for pricing, rates, VAT, staff parts, search and isolation.

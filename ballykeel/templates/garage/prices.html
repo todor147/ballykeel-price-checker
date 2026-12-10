@@ -2,9 +2,14 @@
 {% block title %}Prices - Ballykeel Motor Factors{% endblock %}
 {% block content %}
 <h1 class="page-title">Find a part</h1>
-<p class="lede">{{ g.user.garage_name }}, account {{ g.user.account_code }}. {{ level_label }} account: {{ discount }}% off list. Prices ex VAT.</p>
+<p class="lede">{{ g.user.garage_name }}, account {{ g.user.account_code }}. {{ level_label }} account: {{ discount }}% off list. {% if inc_vat %}Prices include VAT at {{ vat_percent }}%.{% else %}Prices ex VAT.{% endif %}</p>
+<p class="vat-toggle">
+  <a href="{{ url_for('garage.prices', q=q) }}"{% if not inc_vat %} aria-current="true"{% endif %}>Ex VAT</a>
+  <a href="{{ url_for('garage.prices', q=q, vat='inc') }}"{% if inc_vat %} aria-current="true"{% endif %}>Inc VAT</a>
+</p>
 
 <form method="get" action="{{ url_for('garage.prices') }}" class="search-form" role="search">
+  {% if inc_vat %}<input type="hidden" name="vat" value="inc">{% endif %}
   <label for="q">Part number or description</label>
   <input id="q" name="q" type="search" class="search-input" value="{{ q }}" autocomplete="off" autofocus>
   <button type="submit" class="btn btn-primary">Search</button>
@@ -34,10 +39,10 @@
       <span class="result-pn">{{ r.part_number }}</span>
       <span class="result-desc">{{ r.description }}</span>
       <span class="result-stock {{ r.stock_class }}">{{ r.stock_text }}</span>
-      <span class="result-list">List {{ r.list_price }}</span>
+      <span class="result-list">List {{ r.list_price }}{% if inc_vat %} inc VAT{% endif %}</span>
       <span class="ticket">
         <span class="ticket-price">{{ r.your_price }}</span>
-        <span class="ticket-vat">ex VAT</span>
+        <span class="ticket-vat">{{ "inc VAT" if inc_vat else "ex VAT" }}</span>
       </span>
     </li>
     {% endfor %}

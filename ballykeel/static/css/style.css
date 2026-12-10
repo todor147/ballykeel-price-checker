@@ -327,3 +327,21 @@ h2.section-skipped::before { background: var(--muted); }
   box-shadow: 0 0 0 6px var(--accent);
 }
 .site-header :focus-visible { outline-color: #fff; }
+
+/* 14. Ex / inc VAT switch on the garage page: two bordered links, the current one filled ink */
+.vat-toggle { display: flex; margin: 1rem 0 0; }
+.vat-toggle a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border: 2px solid var(--ink);
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.vat-toggle a + a { margin-left: -2px; }
+.vat-toggle a:first-child { border-radius: 4px 0 0 4px; }
+.vat-toggle a:last-child { border-radius: 0 4px 4px 0; }
+.vat-toggle a[aria-current="true"] { background: var(--ink); color: #fff; }

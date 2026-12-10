@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Rates - Ballykeel Motor Factors{% endblock %}
+{% block content %}
+<h1 class="page-title">Discount rates</h1>
+<p class="lede">The percent taken off list price for each level. A new rate applies from the next page load for every garage at that level.</p>
+
+{% for e in errors %}
+  <p class="flash flash-error" role="status">{{ e }}</p>
+{% endfor %}
+
+<form method="post" action="{{ url_for('staff.rates_save') }}" class="panel">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% for key, label, value in fields %}
+  <div class="field">
+    <label for="rate-{{ key }}">{{ label }} (% off list)</label>
+    <input id="rate-{{ key }}" name="{{ key }}" type="number" min="0" max="50" step="1" required value="{{ value }}">
+  </div>
+  {% endfor %}
+  <p class="hint">Whole numbers from 0 to 50. Silver must be at least Bronze, and Gold at least Silver.</p>
+  <button type="submit" class="btn btn-primary">Save rates</button>
+</form>
+
+<h2>Recent rate changes</h2>
+{% if changes %}
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr><th>When</th><th>Level</th><th class="num">From</th><th class="num">To</th><th>Changed by</th></tr>
+    </thead>
+    <tbody>
+      {% for c in changes %}
+      <tr>
+        <td class="when">{{ c.changed_at | dublin_time }}</td>
+        <td>{{ c.level | capitalize }}</td>
+        <td class="num">{{ c.old_percent }}%</td>
+        <td class="num">{{ c.new_percent }}%</td>
+        <td>{{ c.staff_name }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+  <p class="empty">No rate changes yet.</p>
+{% endif %}
+{% endblock %}

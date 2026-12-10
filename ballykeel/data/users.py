@@ -10,8 +10,10 @@ def get_session_user(db, user_id: int):
     """User plus their garage (if any). Reloaded every request, so a level change is live at once."""
     return db.execute(
         """SELECT u.id, u.email, u.role, u.display_name, u.garage_id,
-                  g.name AS garage_name, g.account_code, g.price_level
+                  g.name AS garage_name, g.account_code, g.price_level,
+                  r.percent AS discount_percent
            FROM users u LEFT JOIN garages g ON g.id = u.garage_id
+                        LEFT JOIN discount_rates r ON r.level = g.price_level
            WHERE u.id = ?""",
         (user_id,),
     ).fetchone()

@@ -86,3 +86,24 @@ def test_s9_page_says_when_words_are_ignored(app, client):
     assert "Only the first 5 words were used." in none
     assert parts.words_ignored("a b c d e f") is True
     assert parts.words_ignored("a b c d e") is False
+
+
+def test_s10_part_number_search_ignores_punctuation_and_spaces(app):
+    for query in ("brk1042", "brk.1042", "brk/1042", "BRK 1042"):
+        assert part_numbers(app, query)[0] == "BRK-1042", query
+
+
+def test_s10b_squashed_order_exact_then_prefix_then_rest(app):
+    with app.app_context():
+        db = get_db()
+        insert_part(db, "ABC-BRK-1042", "Odd part", 100, 1)
+        insert_part(db, "BRK-10420", "Another odd part", 100, 1)
+    assert part_numbers(app, "brk1042")[:3] == ["BRK-1042", "BRK-10420", "ABC-BRK-1042"]
+
+
+def test_s10c_descriptions_are_matched_as_typed(app):
+    assert part_numbers(app, "frontbrake") == []
+
+
+def test_s10d_only_separators_finds_nothing(app):
+    assert part_numbers(app, "--") == []

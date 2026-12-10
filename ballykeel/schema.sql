@@ -1,3 +1,5 @@
+DROP TABLE IF EXISTS rate_changes;
+DROP TABLE IF EXISTS discount_rates;
 DROP TABLE IF EXISTS level_changes;
 DROP TABLE IF EXISTS part_snapshots;
 DROP TABLE IF EXISTS upload_skipped_rows;
@@ -100,4 +102,21 @@ CREATE TABLE level_changes (
   new_level   TEXT NOT NULL,
   changed_by  INTEGER NOT NULL REFERENCES users(id),
   changed_at  TEXT NOT NULL
+);
+
+-- Percent off list for each trade level. Staff can edit these on the Rates page.
+-- The seed values must equal DEFAULT_RATES in core/pricing.py.
+CREATE TABLE discount_rates (
+  level    TEXT PRIMARY KEY CHECK (level IN ('bronze','silver','gold')),
+  percent  INTEGER NOT NULL CHECK (percent BETWEEN 0 AND 50)
+);
+INSERT INTO discount_rates (level, percent) VALUES ('bronze',10),('silver',15),('gold',20);
+
+CREATE TABLE rate_changes (
+  id           INTEGER PRIMARY KEY,
+  level        TEXT NOT NULL,
+  old_percent  INTEGER NOT NULL,
+  new_percent  INTEGER NOT NULL,
+  changed_by   INTEGER NOT NULL REFERENCES users(id),
+  changed_at   TEXT NOT NULL
 );

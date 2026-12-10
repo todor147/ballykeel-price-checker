@@ -31,6 +31,19 @@ def words_ignored(query: str) -> bool:
     return len(normalise_query(query).split(" ")) > MAX_TERMS
 
 
+# Part numbers are matched with these characters removed, so "brk1042" finds "BRK-1042".
+SQUASH_CHARS = ("-", " ", ".", "/")
+# Constant SQL text (never built from user input) that strips the same characters from the column.
+_SQUASHED_PN = "REPLACE(REPLACE(REPLACE(REPLACE(part_number,'-',''),' ',''),'.',''),'/','')"
+
+
+def squash(text: str) -> str:
+    """Remove the separator characters from text."""
+    for ch in SQUASH_CHARS:
+        text = text.replace(ch, "")
+    return text
+
+
 def _like_escape(text: str) -> str:
     # In LIKE, % and _ are wildcards. Put a backslash in front of them (and of the
     # backslash itself) so a customer typing "50%" searches for a literal percent sign.
@@ -49,18 +62,24 @@ def search_parts(db, query: str, limit: int = SEARCH_LIMIT):
     for term in terms:
         pattern = f"%{_like_escape(term)}%"
         # The SQL text only ever holds "?" placeholders; the user's words go in params.
-        where.append("(part_number LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\')")
+        clauses = ["part_number LIKE ? ESCAPE '\\'", "description LIKE ? ESCAPE '\\'"]
         params += [pattern, pattern]
+        squashed = squash(term)
+        if squashed:  # squash first, then escape
+            clauses.append(_SQUASHED_PN + " LIKE ? ESCAPE '\\'")
+            params.append(f"%{_like_escape(squashed)}%")
+        where.append("(" + " OR ".join(clauses) + ")")
 
     # Exact part number first, then part numbers starting with the query, then the rest.
     sql = (
         "SELECT part_number, description, list_price_cents, stock FROM parts WHERE "
         + " AND ".join(where)
-        + " ORDER BY CASE WHEN part_number = ? THEN 0"
-        " WHEN part_number LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, part_number"
+        + " ORDER BY CASE WHEN " + _SQUASHED_PN + " = ? THEN 0"
+        " WHEN " + _SQUASHED_PN + " LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, part_number"
         " LIMIT ?"
     )
-    params += [query.upper(), _like_escape(query.upper()) + "%", limit + 1]
+    squashed_query = squash(query).upper()
+    params += [squashed_query, _like_escape(squashed_query) + "%", limit + 1]
     rows = db.execute(sql, params).fetchall()
     return rows[:limit], len(rows) > limit
 
