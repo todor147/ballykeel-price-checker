@@ -20,8 +20,11 @@ def get_garage(db, garage_id: int):
     return db.execute("SELECT * FROM garages WHERE id = ?", (garage_id,)).fetchone()
 
 
-def change_level(db, garage_id: int, new_level: str, staff_user_id: int) -> bool:
-    """Set a garage's level and write an audit row. Returns False if nothing changed."""
+def change_level(db, garage_id: int, new_level: str, staff_user_id: int) -> str | None:
+    """Set a garage's level and write an audit row.
+
+    Returns the level it had before, or None if the level was already the same.
+    """
     if new_level not in LEVELS:
         raise ValueError(f"Unknown price level: {new_level!r}")
     # The read and both writes sit in one transaction so the audit row always matches the change.
@@ -30,14 +33,14 @@ def change_level(db, garage_id: int, new_level: str, staff_user_id: int) -> bool
         if garage is None:
             raise LookupError(f"No garage with id {garage_id}")
         if garage["price_level"] == new_level:
-            return False
+            return None
         db.execute("UPDATE garages SET price_level = ? WHERE id = ?", (new_level, garage_id))
         db.execute(
             """INSERT INTO level_changes (garage_id, old_level, new_level, changed_by, changed_at)
                VALUES (?, ?, ?, ?, ?)""",
             (garage_id, garage["price_level"], new_level, staff_user_id, utc_now_iso()),
         )
-    return True
+    return garage["price_level"]
 
 
 def recent_level_changes(db, limit: int = 20):

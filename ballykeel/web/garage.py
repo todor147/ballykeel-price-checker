@@ -5,8 +5,8 @@ level applies, come only from g.user (the login), never from the URL or form.
 """
 from flask import Blueprint, g, render_template, request
 
-from ballykeel.core.pricing import discount_percent, format_eur, price_for_level
-from ballykeel.data import parts
+from ballykeel.core.pricing import LEVEL_LABELS, discount_percent, format_eur, price_for_level
+from ballykeel.data import parts, uploads
 from ballykeel.db import get_db
 from ballykeel.web.auth import require_role
 
@@ -34,6 +34,7 @@ def prices():
     # Only "q" is read. Anything else in the URL (garage_id, level, ...) is ignored.
     q = parts.normalise_query(request.args.get("q", ""))
     level = g.user["price_level"]
+    last_change = uploads.last_catalogue_change(get_db())
 
     state = "hint"
     results = []
@@ -53,7 +54,7 @@ def prices():
         more_exist=more_exist,
         words_ignored=parts.words_ignored(q),
         search_limit=parts.SEARCH_LIMIT,
-        level_label=level.capitalize(),
+        level_label=LEVEL_LABELS[level],
         discount=discount_percent(level),
-        updated_at=parts.last_catalogue_update(get_db()),
+        updated_at=last_change["when"] if last_change else None,
     )

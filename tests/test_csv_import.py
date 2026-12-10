@@ -41,7 +41,7 @@ def test_c1_sample_file():
 
 
 def test_c2_bom_and_messy_headers():
-    text = "﻿Part Number, Description ,LIST_PRICE,Stock\nabc-1,Thing,1.50,2\n"
+    text = "\ufeffPart Number, Description ,LIST_PRICE,Stock\nabc-1,Thing,1.50,2\n"
     result = parse_parts_csv(text.encode("utf-8"))  # BOM is the 3 bytes EF BB BF
     assert [(r.part_number, r.list_price_cents) for r in result.rows] == [("ABC-1", 150)]
 

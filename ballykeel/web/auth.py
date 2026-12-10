@@ -36,13 +36,6 @@ def home_url(user) -> str:
     return url_for("garage.prices")
 
 
-def require_login():
-    """Blueprint guard: send anonymous visitors to the login page."""
-    if g.user is None:
-        return redirect(url_for("auth.login"))
-    return None
-
-
 def require_role(role: str):
     """Blueprint guard: anonymous -> login page, wrong role -> 403.
 

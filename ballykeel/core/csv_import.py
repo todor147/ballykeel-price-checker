@@ -10,6 +10,7 @@ import io
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import NamedTuple
 
 from ballykeel.core.pricing import format_eur
 
@@ -68,7 +69,7 @@ def normalise_part_number(text: str) -> str:
 
 def normalise_header(name: str) -> str:
     """Strip BOM and spaces, lower-case, turn spaces/hyphens into '_'."""
-    name = name.replace("﻿", "").strip().lower()
+    name = name.replace("\ufeff", "").strip().lower()
     return re.sub(r"[\s-]+", "_", name)
 
 
@@ -200,7 +201,7 @@ def parse_parts_csv(data: bytes) -> ParseResult:
     header_len = max(columns.values()) + 1
 
     # (line_no, part_number, PartRow or None, reason or "")
-    entries: list[tuple[int, str, PartRow | None, str]] = []
+    entries: list[_Entry] = []
     data_rows = 0
     blank_rows = 0
 
@@ -233,42 +234,50 @@ def parse_parts_csv(data: bytes) -> ParseResult:
                        data_rows=data_rows, blank_rows=blank_rows)
 
 
+class _Entry(NamedTuple):
+    """One checked row: row is a PartRow, or None when the row is invalid (reason says why)."""
+    line_no: int
+    pn: str
+    row: PartRow | None
+    reason: str
+
+
 def _validate_row(line_no, fields, columns, header_len):
-    """Check one row. Returns (line_no, part_number, PartRow or None, reason)."""
+    """Check one row. Returns an _Entry (row is None when the row is invalid)."""
     pn_idx = columns["part_number"]
     # Best-effort part number, so even a bad row can take part in duplicate checks.
     pn = normalise_part_number(fields[pn_idx]) if pn_idx < len(fields) else ""
 
     # Too few fields, or extra fields that are not empty (Excel leaves empty trailing commas).
     if len(fields) < header_len or any(f.strip() for f in fields[header_len:]):
-        return (line_no, pn, None, f"expected {header_len} columns, found {len(fields)}")
+        return _Entry(line_no, pn, None, f"expected {header_len} columns, found {len(fields)}")
 
     if pn == "":
-        return (line_no, pn, None, "part number is missing")
+        return _Entry(line_no, pn, None, "part number is missing")
     if not PART_NUMBER_RE.match(pn):
-        return (line_no, pn, None, "part number has unexpected characters")
+        return _Entry(line_no, pn, None, "part number has unexpected characters")
 
     description = fields[columns["description"]].strip()
     if description == "":
-        return (line_no, pn, None, "description is missing")
+        return _Entry(line_no, pn, None, "description is missing")
     if len(description) > MAX_DESCRIPTION:
-        return (line_no, pn, None, f"description is longer than {MAX_DESCRIPTION} characters")
+        return _Entry(line_no, pn, None, f"description is longer than {MAX_DESCRIPTION} characters")
 
     try:
         price = parse_price(fields[columns["list_price"]])
         stock = parse_stock(fields[columns["stock"]])
     except ValueError as exc:
-        return (line_no, pn, None, str(exc))
+        return _Entry(line_no, pn, None, str(exc))
 
-    return (line_no, pn, PartRow(line_no, pn, description, price, stock), "")
+    return _Entry(line_no, pn, PartRow(line_no, pn, description, price, stock), "")
 
 
 def _resolve_duplicates(entries):
     """Apply the duplicate rules. Returns (rows, skipped)."""
     groups: dict[str, list] = {}
     for entry in entries:
-        if entry[1]:  # only rows with a non-blank part number can be duplicates
-            groups.setdefault(entry[1], []).append(entry)
+        if entry.pn:  # only rows with a non-blank part number can be duplicates
+            groups.setdefault(entry.pn, []).append(entry)
 
     rows: list[PartRow] = []
     skipped: list[SkippedRow] = []
@@ -279,11 +288,11 @@ def _resolve_duplicates(entries):
             _keep_or_skip(rows, skipped, line_no, pn, row, reason)
             continue
 
-        all_valid = all(e[2] is not None for e in group)
+        all_valid = all(e.row is not None for e in group)
         # Compare everything except the line number.
-        same = all_valid and len({(e[2].description, e[2].list_price_cents, e[2].stock)
+        same = all_valid and len({(e.row.description, e.row.list_price_cents, e.row.stock)
                                   for e in group}) == 1
-        first_line = group[0][0]
+        first_line = group[0].line_no
         if same:
             if line_no == first_line:
                 rows.append(row)
@@ -291,7 +300,7 @@ def _resolve_duplicates(entries):
                 skipped.append(SkippedRow(line_no, pn,
                                f"identical duplicate of line {first_line}; imported once"))
         elif row is not None:
-            lines = ", ".join(str(e[0]) for e in group)
+            lines = ", ".join(str(e.line_no) for e in group)
             skipped.append(SkippedRow(line_no, pn,
                            f"part number {pn} appears on lines {lines} with different values; "
                            "all copies skipped"))

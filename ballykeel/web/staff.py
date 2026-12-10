@@ -2,8 +2,7 @@
 from flask import (Blueprint, abort, flash, g, redirect, render_template,
                    request, url_for)
 
-from ballykeel.core.catalogue_diff import (PRICE_CHANGE_WARN_FRACTION, build_warnings,
-                                           removals_for_mode)
+from ballykeel.core.catalogue_diff import build_warnings, is_big_price_change, removals_for_mode
 from ballykeel.core.csv_import import CsvFileError, parse_parts_csv
 from ballykeel.core.pricing import LEVEL_LABELS, LEVELS, format_eur
 from ballykeel.data import garages, parts, uploads
@@ -96,7 +95,7 @@ def _change_rows(changes):
             "old_price": format_eur(old_price),
             "new_price": format_eur(new_price),
             # Same 50% rule as the warning, so highlighted rows match the warning text.
-            "price_big": abs(new_price - old_price) / old_price > PRICE_CHANGE_WARN_FRACTION,
+            "price_big": is_big_price_change(c),
             "stock_changed": "stock" in c.fields,
             "old_stock": c.old.stock,
             "new_stock": c.new.stock,
@@ -106,6 +105,9 @@ def _change_rows(changes):
 
 def _preview(upload):
     db = get_db()
+    # Read the version first; if the catalogue changes while this page is built,
+    # confirm will treat it as stale.
+    seen_version = uploads.current_version(db)
     upload_id = upload["id"]
     diff = uploads.diff_for_upload(db, upload_id)
     current_count = parts.count_parts(db)
@@ -134,7 +136,7 @@ def _preview(upload):
         changes=_change_rows(diff.changed),
         skipped=uploads.get_skipped_rows(db, upload_id),
         preview_rows=PREVIEW_ROWS,
-        seen_version=uploads.current_version(db),  # captured now; checked again on confirm
+        seen_version=seen_version,  # checked again on confirm
     )
 
 
@@ -254,10 +256,10 @@ def change_garage_level(garage_id):
     garage = garages.get_garage(get_db(), garage_id)
     if garage is None:
         abort(404)
-    old_level = garage["price_level"]
     # change_level writes the new level and the audit row together in one transaction.
-    changed = garages.change_level(get_db(), garage_id, level, g.user["id"])
-    if changed:
+    # It returns the level the garage had before, or None if nothing changed.
+    old_level = garages.change_level(get_db(), garage_id, level, g.user["id"])
+    if old_level is not None:
         flash(f"{garage['name']} moved from {LEVEL_LABELS[old_level]} to {LEVEL_LABELS[level]}",
               "success")
     else:

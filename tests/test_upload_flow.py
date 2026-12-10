@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from ballykeel.core.catalogue_diff import build_warnings
 from ballykeel.data import uploads
 from ballykeel.data.parts import load_catalogue
 from ballykeel.db import get_db
@@ -172,6 +173,43 @@ def test_u6_stale_preview_is_rejected(app, staff):
     assert catalogue(app) == after_b
 
 
+def test_u6b_undo_makes_an_open_preview_stale(app, staff):
+    b = stage(staff)
+    confirm(staff, app, b)
+    c = stage(staff, csv_bytes([("NEW-1", "Another part", 500, 1)]))
+    seen_by_c = version(app)  # what preview C showed, while B was applied
+    staff.post(f"/staff/uploads/{b}/undo", data={"confirm_undo": "1"})
+    assert version(app) == seen_by_c + 1  # the undo moved the version on
+
+    resp = confirm(staff, app, c, seen_version=seen_by_c)
+    assert "The catalogue changed since you opened this preview" in text_of(resp)
+    assert status(app, c) == "pending"
+    assert "NEW-1" not in catalogue(app)
+
+
+def test_u6c_a_failed_apply_changes_nothing(app, staff, monkeypatch):
+    before = catalogue(app)
+    version_before = version(app)
+    upload_id = stage(staff, mode="replace")
+
+    def boom(db):
+        raise RuntimeError("simulated failure after the parts were changed")
+    # _bump_version runs after the snapshot, upserts and deletes, so the work is half done.
+    monkeypatch.setattr(uploads, "_bump_version", boom)
+    with app.app_context(), pytest.raises(RuntimeError):
+        uploads.apply_upload(get_db(), upload_id, mode="replace",
+                             seen_version=version_before, user_id=1)
+    monkeypatch.undo()
+
+    assert catalogue(app) == before  # no new parts, no removals
+    assert version(app) == version_before
+    assert status(app, upload_id) == "pending"
+    with app.app_context():
+        snapshots = get_db().execute(
+            "SELECT COUNT(*) FROM part_snapshots WHERE upload_id = ?", (upload_id,)).fetchone()[0]
+    assert snapshots == 0
+
+
 def test_u7_double_submit_applies_once(app, staff):
     upload_id = stage(staff)
     seen = version(app)
@@ -233,10 +271,16 @@ def test_u9_exact_counts_for_the_sample_file(app, staff):
     assert "1 part not in this file will be removed." in html  # Replace outcome
     assert "Parts not in this file (1) stay as they are." in html  # Merge outcome
     assert "2 parts named in skipped rows are kept unchanged in both modes." in html
-    assert "Check these before you go ahead" not in html  # 1 of 5 is not over 20%
+    # 1 of 5 parts removed is not over 20%, so no warnings: the tick box is not on the page.
+    assert 'name="ack_warnings"' not in html
 
     with app.app_context():
-        diff = uploads.diff_for_upload(get_db(), upload_id)
+        db = get_db()
+        diff = uploads.diff_for_upload(db, upload_id)
+        staged = uploads.get_upload(db, upload_id)
+        for mode in ("merge", "replace"):
+            assert build_warnings(diff, mode, len(catalogue(app)), staged["data_rows"],
+                                  staged["skipped_rows"]) == []
     assert [p.part_number for p in diff.not_in_file] == ["BRK-1043"]
     assert [p.part_number for p in diff.kept_because_skipped] == ["BRK-1042", "EXH-7710"]
 

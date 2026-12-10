@@ -1,6 +1,7 @@
 """Staff changing a garage's price level (L1 to L3 in PLAN.md section 8)."""
 import pytest
 
+from ballykeel.data import garages
 from ballykeel.db import get_db
 from conftest import BRONZE_LOGIN, STAFF_LOGIN, login
 
@@ -66,6 +67,13 @@ def test_l2_change_is_written_to_the_audit_list(app, staff):
     assert "Recent level changes" in html
     assert "Murphy&#39;s Garage (<span class=\"code\">BK-1001</span>)" in html
     assert "Ballykeel Counter" in html
+
+
+def test_change_level_returns_the_old_level_or_none(app):
+    with app.app_context():
+        db = get_db()
+        assert garages.change_level(db, MURPHYS, "gold", 1) == "bronze"
+        assert garages.change_level(db, MURPHYS, "gold", 1) is None  # already gold
 
 
 def test_l3_invalid_level_is_400_and_changes_nothing(app, staff):

@@ -8,7 +8,7 @@ Can one garage see another garage's prices? No. The site works out who you are o
 
 What if staff upload a wrong or broken file? Nothing changes until a member of staff checks a preview and confirms. A file that is clearly wrong, like a customer list, is refused. Bad rows are skipped and listed with the reason. Big changes, like many parts disappearing or prices jumping, show a warning that must be ticked first. The last upload can be undone in one click, and a history shows who changed what.
 
-Is AI-written code safe? It's a fair worry. An AI helped me write it, but every line was reviewed, I can explain it, and 137 automated tests check it. They did catch one real mistake along the way.
+Is AI-written code safe? It's a fair worry. An AI helped me write it, but every line was reviewed, I can explain it, and 141 automated tests check it. A separate review step, where broken files were tested by hand, caught one real mistake. It is fixed and now has its own test.
 
 Before it goes live we still need proper HTTPS hosting, regular backups, and an independent security check. The answer to your first question assumes HTTPS once it is hosted.
 

@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from ballykeel.web import auth
 from conftest import BRONZE_LOGIN, STAFF_LOGIN, SILVER_LOGIN, login, logout
 
 
@@ -25,6 +26,20 @@ def test_a2_wrong_password_and_unknown_email_look_the_same(client):
     assert wrong_pw.status_code == unknown.status_code == 401
     for resp in (wrong_pw, unknown):
         assert b"Email or password is incorrect." in resp.data
+
+
+def test_a2_unknown_email_still_checks_a_password_against_the_dummy_hash(client, monkeypatch):
+    """A2: the timing defence is real: an unknown email still runs one hash check."""
+    calls = []
+    real_check = auth.check_password_hash
+
+    def recording_check(hash_value, password):
+        calls.append(hash_value)
+        return real_check(hash_value, password)
+    monkeypatch.setattr(auth, "check_password_hash", recording_check)
+
+    login(client, "nobody@garage.test", "not-the-password")
+    assert calls == [auth.DUMMY_HASH]
 
 
 def test_a3_logout_clears_session(client):

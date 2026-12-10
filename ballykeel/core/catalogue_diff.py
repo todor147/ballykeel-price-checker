@@ -82,6 +82,13 @@ def removals_for_mode(diff: CatalogueDiff, mode: str) -> list[Part]:
     return list(diff.not_in_file) if mode == "replace" else []
 
 
+def is_big_price_change(change: PartChange) -> bool:
+    """True when the price moved by more than 50% of the old price."""
+    old_price = change.old.list_price_cents
+    new_price = change.new.list_price_cents
+    return old_price > 0 and abs(new_price - old_price) / old_price > PRICE_CHANGE_WARN_FRACTION
+
+
 def build_warnings(diff: CatalogueDiff, mode: str, current_count: int,
                    data_rows: int, skipped_count: int) -> list[str]:
     """Plain-English warnings that staff must acknowledge before confirming."""
@@ -92,10 +99,7 @@ def build_warnings(diff: CatalogueDiff, mode: str, current_count: int,
         pct = round(len(removals) * 100 / current_count)
         warnings.append(f"This will remove {len(removals)} of {current_count} parts ({pct}%).")
 
-    big = [c for c in diff.changed
-           if c.old.list_price_cents > 0
-           and abs(c.new.list_price_cents - c.old.list_price_cents) / c.old.list_price_cents
-           > PRICE_CHANGE_WARN_FRACTION]
+    big = [c for c in diff.changed if is_big_price_change(c)]
     if big:
         examples = ", ".join(
             f"{c.new.part_number} {format_eur(c.old.list_price_cents)} -> "

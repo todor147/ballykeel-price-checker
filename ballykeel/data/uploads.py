@@ -133,8 +133,8 @@ def apply_upload(db, upload_id: int, *, mode: str, seen_version: int,
     """Make a pending upload live. Everything happens in one transaction."""
     if mode not in MODES:
         raise ValueError(f"Unknown mode: {mode!r}")
-    now = utc_now_iso()
     with transaction(db):
+        now = utc_now_iso()
         # 1. The status check is INSIDE the transaction. BEGIN IMMEDIATE holds the write
         # lock, so if two clicks arrive together the second waits, then sees "applied"
         # here and stops. Checking before BEGIN would leave a gap where both pass.
@@ -201,10 +201,11 @@ def apply_upload(db, upload_id: int, *, mode: str, seen_version: int,
 
 def discard_upload(db, upload_id: int, user_id: int) -> None:
     with transaction(db):
+        now = utc_now_iso()
         cur = db.execute(
             "UPDATE uploads SET status = 'discarded', discarded_by = ?, discarded_at = ? "
             "WHERE id = ? AND status = 'pending'",
-            (user_id, utc_now_iso(), upload_id),
+            (user_id, now, upload_id),
         )
         if cur.rowcount != 1:
             raise UploadNotPending("This upload was already applied or discarded.")
@@ -222,29 +223,28 @@ def undoable_upload_id(db) -> int | None:
 
 
 def last_catalogue_change(db):
-    """Latest apply or undo as a dict (kind, when, who, filename), or None."""
-    applied = db.execute(
+    """Latest apply or undo as a dict (kind, when, who, filename, id), or None.
+
+    An undone upload counts from its undo time, otherwise from its apply time. The id
+    breaks ties, so an apply and undo in the same second report the undo.
+    """
+    row = db.execute(
         _UPLOAD_SELECT + " WHERE up.status IN ('applied', 'rolled_back') "
-        "ORDER BY up.applied_at DESC, up.id DESC LIMIT 1"
+        "ORDER BY COALESCE(up.rolled_back_at, up.applied_at) DESC, up.id DESC LIMIT 1"
     ).fetchone()
-    rolled = db.execute(
-        _UPLOAD_SELECT + " WHERE up.status = 'rolled_back' "
-        "ORDER BY up.rolled_back_at DESC, up.id DESC LIMIT 1"
-    ).fetchone()
-    candidates = []
-    if applied is not None:
-        candidates.append((applied["applied_at"], "applied", applied["applied_by_name"], applied))
-    if rolled is not None:
-        candidates.append((rolled["rolled_back_at"], "undone", rolled["rolled_back_by_name"], rolled))
-    if not candidates:
+    if row is None:
         return None
-    when, kind, who, row = max(candidates, key=lambda c: c[0])
-    return {"kind": kind, "when": when, "who": who, "filename": row["filename"], "id": row["id"]}
+    if row["rolled_back_at"] is not None:
+        return {"kind": "undone", "when": row["rolled_back_at"],
+                "who": row["rolled_back_by_name"], "filename": row["filename"], "id": row["id"]}
+    return {"kind": "applied", "when": row["applied_at"],
+            "who": row["applied_by_name"], "filename": row["filename"], "id": row["id"]}
 
 
 def rollback_upload(db, upload_id: int, user_id: int) -> None:
     """Put the catalogue back as it was before this upload (single step only)."""
     with transaction(db):
+        now = utc_now_iso()
         # Only the newest catalogue change can be undone. If anything was applied after it,
         # the snapshot is out of date and restoring it would wipe that later work.
         if upload_id != undoable_upload_id(db):
@@ -262,7 +262,7 @@ def rollback_upload(db, upload_id: int, user_id: int) -> None:
         cur = db.execute(
             "UPDATE uploads SET status = 'rolled_back', rolled_back_by = ?, rolled_back_at = ? "
             "WHERE id = ? AND status = 'applied'",
-            (user_id, utc_now_iso(), upload_id),
+            (user_id, now, upload_id),
         )
         if cur.rowcount != 1:
             raise CannotUndo("This upload can't be undone.")

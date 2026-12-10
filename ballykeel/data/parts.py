@@ -64,14 +64,3 @@ def search_parts(db, query: str, limit: int = SEARCH_LIMIT):
     rows = db.execute(sql, params).fetchall()
     return rows[:limit], len(rows) > limit
 
-
-def last_catalogue_update(db) -> str | None:
-    """Time of the latest apply or undo, or None if the catalogue was never changed by an upload."""
-    row = db.execute(
-        """SELECT MAX(ts) FROM (
-               SELECT applied_at AS ts FROM uploads WHERE applied_at IS NOT NULL
-               UNION ALL
-               SELECT rolled_back_at FROM uploads WHERE rolled_back_at IS NOT NULL
-           )"""
-    ).fetchone()
-    return row[0]
