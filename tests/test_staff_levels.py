@@ -64,7 +64,7 @@ def test_l2_change_is_written_to_the_audit_list(app, staff):
 
     html = staff.get("/staff/garages").get_data(as_text=True)
     assert "Recent level changes" in html
-    assert "Murphy&#39;s Garage (BK-1001)" in html
+    assert "Murphy&#39;s Garage (<span class=\"code\">BK-1001</span>)" in html
     assert "Ballykeel Counter" in html
 
 

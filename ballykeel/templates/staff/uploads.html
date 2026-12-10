@@ -7,7 +7,7 @@
   <p class="empty">No uploads yet.</p>
 {% else %}
 <div class="table-wrap">
-  <table class="data-table">
+  <table class="data-table data-table-wide">
     <thead>
       <tr>
         <th>No.</th><th>When</th><th>Who</th><th>File</th><th>Mode</th><th>Status</th>
@@ -20,7 +20,7 @@
       {% for u in rows %}
       <tr>
         <td><a href="{{ url_for('staff.upload_detail', upload_id=u.id) }}">{{ u.id }}</a></td>
-        <td>{{ u.uploaded_at | dublin_time }}</td>
+        <td class="when">{{ u.uploaded_at | dublin_time }}</td>
         <td>{{ u.uploaded_by_name }}</td>
         <td>{{ u.filename }}</td>
         <td>{{ u.mode | capitalize }}</td>

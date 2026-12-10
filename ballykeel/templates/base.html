@@ -9,6 +9,7 @@
 </head>
 <body>
   <header class="site-header">
+    <div class="site-header-inner">
     <a class="wordmark" href="{{ url_for('auth.index') }}">
       <span class="wordmark-name">BALLYKEEL</span>
       <span class="wordmark-sub">Motor Factors</span>
@@ -27,14 +28,17 @@
       </form>
     </div>
     {% endif %}
+    </div>
   </header>
 
   {% if g.user and g.user.role == 'staff' %}
   <nav class="staff-nav" aria-label="Staff">
+    <div class="staff-nav-inner">
     <a href="{{ url_for('staff.dashboard') }}"{% if request.endpoint == 'staff.dashboard' %} aria-current="page"{% endif %}>Dashboard</a>
     <a href="{{ url_for('staff.upload_form') }}"{% if request.endpoint == 'staff.upload_form' %} aria-current="page"{% endif %}>Upload</a>
     <a href="{{ url_for('staff.upload_history') }}"{% if request.endpoint == 'staff.upload_history' %} aria-current="page"{% endif %}>History</a>
     <a href="{{ url_for('staff.garages_page') }}"{% if request.endpoint == 'staff.garages_page' %} aria-current="page"{% endif %}>Garages</a>
+    </div>
   </nav>
   {% endif %}
 

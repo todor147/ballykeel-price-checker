@@ -80,9 +80,9 @@ def test_u1_preview_does_not_modify_the_database(app, staff):
     assert status(app, upload_id) == "pending"
     # The skipped lines and their reasons are on the page.
     flat = flatten(html)
-    assert '<td class="num">2</td><td>BRK-1042</td><td>part number BRK-1042 appears on lines 2, 8' in flat
-    assert '<td class="num">7</td><td>EXH-7710</td><td>list price is missing</td>' in flat
-    assert '<td class="num">8</td><td>BRK-1042</td>' in flat
+    assert '<td class="num">2</td><td class="pn">BRK-1042</td><td>part number BRK-1042 appears on lines 2, 8' in flat
+    assert '<td class="num">7</td><td class="pn">EXH-7710</td><td>list price is missing</td>' in flat
+    assert '<td class="num">8</td><td class="pn">BRK-1042</td>' in flat
 
 
 def test_u2_merge_adds_and_changes_but_removes_nothing(app, staff):

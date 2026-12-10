@@ -4,37 +4,27 @@
 <h1 class="page-title">Garages</h1>
 <p class="lede">A new level applies from the garage's next page load.</p>
 
-<div class="table-wrap">
-  <table class="data-table">
-    <thead>
-      <tr><th>Garage</th><th>Account</th><th>Town</th><th>Level</th><th>Change level</th></tr>
-    </thead>
-    <tbody>
-      {% for gar in garages %}
-      <tr>
-        <td>{{ gar.name }}</td>
-        <td>{{ gar.account_code }}</td>
-        <td>{{ gar.town }}</td>
-        <td><span class="badge badge-{{ gar.price_level }}">{{ gar.price_level | capitalize }}</span></td>
-        <td>
-          <form method="post" action="{{ url_for('staff.change_garage_level', garage_id=gar.id) }}" class="field-row">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div class="field">
-              <label for="level-{{ gar.id }}">New level for {{ gar.name }}</label>
-              <select id="level-{{ gar.id }}" name="level">
-                {% for key, label, pct in levels %}
-                  <option value="{{ key }}"{% if key == gar.price_level %} selected{% endif %}>{{ label }} ({{ pct }}% off)</option>
-                {% endfor %}
-              </select>
-            </div>
-            <button type="submit" class="btn btn-primary btn-small">Save level</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+<ul class="garage-list">
+  {% for gar in garages %}
+  <li class="garage-row">
+    <div class="garage-info">
+      <span class="garage-name">{{ gar.name }}</span>
+      <span class="garage-meta"><span class="code">{{ gar.account_code }}</span>, {{ gar.town }}</span>
+    </div>
+    <span class="badge badge-{{ gar.price_level }}">{{ gar.price_level | capitalize }}</span>
+    <form method="post" action="{{ url_for('staff.change_garage_level', garage_id=gar.id) }}" class="level-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="visually-hidden" for="level-{{ gar.id }}">New level for {{ gar.name }}</label>
+      <select id="level-{{ gar.id }}" name="level">
+        {% for key, label, pct in levels %}
+          <option value="{{ key }}"{% if key == gar.price_level %} selected{% endif %}>{{ label }} ({{ pct }}% off)</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-primary btn-small">Save level</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
 
 <h2>Recent level changes</h2>
 {% if changes %}
@@ -46,8 +36,8 @@
     <tbody>
       {% for c in changes %}
       <tr>
-        <td>{{ c.changed_at | dublin_time }}</td>
-        <td>{{ c.garage_name }} ({{ c.account_code }})</td>
+        <td class="when">{{ c.changed_at | dublin_time }}</td>
+        <td>{{ c.garage_name }} (<span class="code">{{ c.account_code }}</span>)</td>
         <td>{{ c.old_level | capitalize }}</td>
         <td>{{ c.new_level | capitalize }}</td>
         <td>{{ c.staff_name }}</td>

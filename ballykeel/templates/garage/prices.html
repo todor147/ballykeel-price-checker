@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Prices - Ballykeel Motor Factors{% endblock %}
 {% block content %}
-<h1 class="page-title">{{ g.user.garage_name }}</h1>
-<p class="lede">Account {{ g.user.account_code }}. {{ level_label }} account: {{ discount }}% off list. Prices ex VAT.</p>
+<h1 class="page-title">Find a part</h1>
+<p class="lede">{{ g.user.garage_name }}, account {{ g.user.account_code }}. {{ level_label }} account: {{ discount }}% off list. Prices ex VAT.</p>
 
 <form method="get" action="{{ url_for('garage.prices') }}" class="search-form" role="search">
-  <label class="hint" for="q">Part number or description</label>
+  <label for="q">Part number or description</label>
   <input id="q" name="q" type="search" class="search-input" value="{{ q }}" autocomplete="off" autofocus>
   <button type="submit" class="btn btn-primary">Search</button>
 </form>
@@ -17,6 +17,9 @@
 {% elif state == 'none' %}
   <p class="empty">No parts match '{{ q }}'. Phone the counter if you need help.</p>
 {% else %}
+  {% if words_ignored %}
+    <p class="hint">Only the first 5 words were used.</p>
+  {% endif %}
   <div class="results-head" aria-hidden="true">
     <span>Part no</span><span>Description</span><span>Stock</span><span>List</span><span>Your price</span>
   </div>

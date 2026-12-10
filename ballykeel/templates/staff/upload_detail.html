@@ -64,7 +64,7 @@
       <thead><tr><th>Part no</th><th>Description</th><th class="num">List price</th><th class="num">Stock</th></tr></thead>
       <tbody>
         {% for p in diff.added[:preview_rows] %}
-        <tr><td>{{ p.part_number }}</td><td>{{ p.description }}</td><td class="num">{{ p.list_price_cents | eur }}</td><td class="num">{{ p.stock }}</td></tr>
+        <tr><td class="pn">{{ p.part_number }}</td><td>{{ p.description }}</td><td class="num">{{ p.list_price_cents | eur }}</td><td class="num">{{ p.stock }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -80,7 +80,7 @@
       <tbody>
         {% for c in changes %}
         <tr>
-          <td>{{ c.part_number }}</td>
+          <td class="pn">{{ c.part_number }}</td>
           <td>{% if c.description_changed %}<span class="old">{{ c.old_description }}</span> <span class="new">{{ c.new_description }}</span>{% else %}{{ c.new_description }}{% endif %}</td>
           <td class="num">{% if c.price_changed %}<span class="old">{{ c.old_price }}</span> <span class="new{% if c.price_big %} big-change{% endif %}">{{ c.new_price }}</span>{% else %}{{ c.new_price }}{% endif %}</td>
           <td class="num">{% if c.stock_changed %}<span class="old">{{ c.old_stock }}</span> <span class="new">{{ c.new_stock }}</span>{% else %}{{ c.new_stock }}{% endif %}</td>
@@ -99,7 +99,7 @@
       <thead><tr><th>Part no</th><th>Description</th><th class="num">List price</th><th class="num">Stock</th></tr></thead>
       <tbody>
         {% for p in diff.not_in_file[:preview_rows] %}
-        <tr><td>{{ p.part_number }}</td><td>{{ p.description }}</td><td class="num">{{ p.list_price_cents | eur }}</td><td class="num">{{ p.stock }}</td></tr>
+        <tr><td class="pn">{{ p.part_number }}</td><td>{{ p.description }}</td><td class="num">{{ p.list_price_cents | eur }}</td><td class="num">{{ p.stock }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -116,7 +116,7 @@
     <thead><tr><th class="num">Line</th><th>Part no</th><th>Reason</th></tr></thead>
     <tbody>
       {% for s in skipped[:preview_rows] %}
-      <tr><td class="num">{{ s.line_no }}</td><td>{{ s.part_number }}</td><td>{{ s.reason }}</td></tr>
+      <tr><td class="num">{{ s.line_no }}</td><td class="pn">{{ s.part_number }}</td><td>{{ s.reason }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
