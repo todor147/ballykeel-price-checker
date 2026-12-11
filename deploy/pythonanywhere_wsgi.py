@@ -19,7 +19,13 @@ if not os.path.exists(SECRET_FILE):
         f"python3 -c \"import secrets; print(secrets.token_hex(32))\" > {SECRET_FILE} && chmod 600 {SECRET_FILE}"
     )
 with open(SECRET_FILE, encoding="utf-8") as handle:
-    os.environ["BALLYKEEL_SECRET_KEY"] = handle.read().strip()
+    secret = handle.read().strip()
+if len(secret) < 32:
+    raise RuntimeError(
+        f"Secret key file {SECRET_FILE} is empty or too short (need 32 characters or more). "
+        "Delete it and re-run deploy/pythonanywhere_setup.sh to create a new one."
+    )
+os.environ["BALLYKEEL_SECRET_KEY"] = secret
 
 os.environ.setdefault("BALLYKEEL_DATABASE", os.path.join(HOME, "ballykeel-data", "ballykeel.sqlite"))
 os.environ.setdefault("BALLYKEEL_BACKUP_DIR", os.path.join(HOME, "ballykeel-backups"))

@@ -4,7 +4,7 @@
 
 A web app for Ballykeel Motor Factors, in Python, Flask and SQLite. Staff upload a parts CSV and see a preview with new, changed, removed and skipped rows before anything is applied. Warnings must be ticked, bad rows are reported by line, and staff can put the catalogue back to how it was before any of the last 20 uploads. Garages log in and see their own discounted price and exact stock, ex VAT or inc VAT. A garage cannot see another's prices. Staff can change the discount rates, search parts with all three level prices, add garages, turn a login off, unlock it or reset its password. Logins lock for 15 minutes after 5 wrong passwords, and everyone can change their own password. There are commands to back up and restore the database.
 
-The app is ready for HTTPS (secure cookies, HSTS, proxy header support and waitress), but it is not hosted. There are 443 passing tests, covering every line and branch of the app except one race-only guard, and `ruff check .` is clean. One long test walks through the whole journey with CSRF protection on. The code is split into core, data and web layers. Setup and demo steps are in the README.
+The app is ready for HTTPS (secure cookies, HSTS, proxy header support and waitress), but it is not hosted. There are 449 passing tests, covering every line and branch of the app except one race-only guard, and `ruff check .` is clean. One long test walks through the whole journey with CSRF protection on. The code is split into core, data and web layers. Setup and demo steps are in the README.
 
 ## Next steps
 
