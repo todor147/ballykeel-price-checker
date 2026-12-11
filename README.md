@@ -63,7 +63,7 @@ Start the app, then open http://127.0.0.1:5000/ in a browser:
 flask --app ballykeel run --debug
 ```
 
-Run the tests (436 pass) and the linter:
+Run the tests (434 pass) and the linter:
 
 ```powershell
 python -m pytest
@@ -90,7 +90,7 @@ New-Item -ItemType Directory -Force "$HOME\ballykeel-data"
 $env:BALLYKEEL_DATABASE = "$HOME\ballykeel-data\ballykeel.sqlite"
 ```
 
-The database folder is not under `$env:LOCALAPPDATA` on purpose. The Microsoft Store build of Python cannot see folders that PowerShell creates under AppData (Windows redirects that area for Store apps), and the app then fails with "unable to open database file".
+The database folder is not under `$env:LOCALAPPDATA` on purpose. With the Microsoft Store build of Python, a database in a folder that PowerShell created under `%LOCALAPPDATA%\ballykeel` failed with "unable to open database file" when this was tried. A folder under the system Temp folder was not affected. The cause was not investigated further, so the advice is to keep the database under your home folder.
 
 ### OneDrive caveat
 
@@ -155,11 +155,11 @@ flask --app ballykeel restore-db "$HOME\ballykeel-backups\ballykeel-20261210-020
 
 `prune-snapshots --keep N` removes the saved catalogue copies for all but the latest N applied uploads. The app does this by itself after every upload, so you only need it after lowering `BALLYKEEL_SNAPSHOT_KEEP`.
 
-To back up every night with Task Scheduler, set the environment variables for your user once (a scheduled task does not see variables set in a PowerShell window), then register a task. Adjust the paths to where you installed the app:
+To back up every night with Task Scheduler, set the environment variables for your user once (a scheduled task does not see variables set in a PowerShell window), then register a task. The example assumes the app is in `$HOME\ballykeel` and the venv is in `$HOME\venvs\ballykeel` (as in the OneDrive section above), and that backups go to the default folder. Add a `BALLYKEEL_BACKUP_DIR` line like the first one to use another folder. Adjust the paths to match your install:
 
 ```powershell
 [Environment]::SetEnvironmentVariable("BALLYKEEL_DATABASE", "$HOME\ballykeel-data\ballykeel.sqlite", "User")
-$action = New-ScheduledTaskAction -Execute "$HOME\ballykeel\.venv\Scripts\python.exe" -Argument "-m flask --app ballykeel backup-db" -WorkingDirectory "$HOME\ballykeel"
+$action = New-ScheduledTaskAction -Execute "$HOME\venvs\ballykeel\Scripts\python.exe" -Argument "-m flask --app ballykeel backup-db" -WorkingDirectory "$HOME\ballykeel"
 $trigger = New-ScheduledTaskTrigger -Daily -At 2am
 Register-ScheduledTask -TaskName "Ballykeel backup" -Action $action -Trigger $trigger
 ```
@@ -178,7 +178,9 @@ $env:BALLYKEEL_SECURE_COOKIES = "1"
 flask --app ballykeel run --cert=adhoc
 ```
 
-Browse to https://127.0.0.1:5000 (not `localhost`). The browser warns that the certificate is self-signed; accept it for local use. Use the IP address because `BALLYKEEL_SECURE_COOKIES=1` also turns on the `Strict-Transport-Security` header, and a browser that sees it for `localhost` would insist on HTTPS for `localhost` for a year.
+Browse to https://127.0.0.1:5000 (not `localhost`). With `BALLYKEEL_SECURE_COOKIES=1`, open the app only over `https://`: over plain `http://` the browser drops the session cookie and every login shows "Form expired". The browser warns that the certificate is self-signed; accept it for local use. Use the IP address because `BALLYKEEL_SECURE_COOKIES=1` also turns on the `Strict-Transport-Security` header, and a browser that sees it for `localhost` would insist on HTTPS for `localhost` for a year.
+
+Over HTTPS, Flask-WTF also requires a same-origin `Referer` header on every form post. Browsers send one (the app sets `Referrer-Policy: same-origin`), but a privacy extension that strips `Referer` makes forms fail with "Form expired".
 
 ### Deployment
 
@@ -262,6 +264,6 @@ The decisions, with reasons, are in section 11 of [PLAN.md](PLAN.md), section 6 
 - There is no email reset. Staff reset a garage's password and pass on the temporary one. Only the one seeded staff login exists, and the app has no screen for staff accounts.
 - The lockout counts attempts per account, not per address. Anyone who knows an email can keep that account paused, and staff can unlock it. There is no limit by IP address.
 - Rate changes apply to every garage at once, from the next click.
-- Files over 2 MB get a "File too large" page (HTTP 413). The Werkzeug development server may reset the connection instead of showing that page for very large uploads in a real browser. The test client confirms the handler works.
+- Files over 2 MB get a "File too large" page (HTTP 413). A 3.25 MB upload showed that page in a real browser, and a test checks the handler.
 - Each applied upload stores a full snapshot of the catalogue until it is pruned. That is fine for a few thousand parts.
 - Search is case-insensitive for plain ASCII only.

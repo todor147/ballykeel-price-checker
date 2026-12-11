@@ -84,18 +84,11 @@ def test_database_path_comes_from_the_environment(monkeypatch, tmp_path):
 
 # ---- G-D2: a database folder that does not exist ----
 
-@pytest.fixture
-def lost_app(tmp_path):
-    """An app whose database folder was never created."""
-    return create_app({"TESTING": True, "SECRET_KEY": "x", "WTF_CSRF_ENABLED": False,
-                       "DATABASE": str(tmp_path / "missing-folder" / "ballykeel.sqlite"),
-                       "BACKUP_DIR": str(tmp_path / "backups")})
-
-
-def test_gd2_get_db_names_the_missing_folder(lost_app, tmp_path):
-    with lost_app.app_context():
-        with pytest.raises(RuntimeError) as info:
-            get_db()
+def test_gd2_create_app_fails_fast_and_names_the_missing_folder(tmp_path):
+    config = {"TESTING": True, "SECRET_KEY": "x",
+              "DATABASE": str(tmp_path / "missing-folder" / "ballykeel.sqlite")}
+    with pytest.raises(RuntimeError) as info:
+        create_app(config)
     message = str(info.value)
     assert message.startswith("Database folder does not exist: ")
     assert str(tmp_path / "missing-folder") in message
@@ -103,15 +96,7 @@ def test_gd2_get_db_names_the_missing_folder(lost_app, tmp_path):
     assert not (tmp_path / "missing-folder").exists()  # looking must not create it
 
 
-@pytest.mark.parametrize("args", [
-    ["init-db", "--yes"], ["seed-demo", "--yes"], ["backup-db"], ["prune-snapshots"],
-    ["restore-db", "{file}", "--yes"],
-])
-def test_gd2_every_command_shows_it_as_a_plain_error(lost_app, tmp_path, args):
-    some_file = tmp_path / "some.sqlite"
-    some_file.write_bytes(b"x")
-    args = [a.format(file=some_file) for a in args]
-    result = lost_app.test_cli_runner().invoke(args=args)
-    assert result.exit_code == 1
-    assert "Error: Database folder does not exist: " in result.output
-    assert "Traceback" not in result.output
+def test_gd2_the_environment_variable_is_checked_too(monkeypatch, tmp_path):
+    monkeypatch.setenv("BALLYKEEL_DATABASE", str(tmp_path / "nope" / "x.sqlite"))
+    with pytest.raises(RuntimeError, match="Database folder does not exist"):
+        create_app({"TESTING": True, "SECRET_KEY": "x"})

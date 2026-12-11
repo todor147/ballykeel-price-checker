@@ -252,3 +252,18 @@ def test_restore_db_moves_the_catalogue_version_past_both_versions(app, tmp_path
                        data={"mode": "merge", "seen_version": old_version}, follow_redirects=True)
     assert "The catalogue changed since you opened this preview." in resp.get_data(as_text=True)
     assert live_parts(app) == 5
+
+
+def test_the_version_bump_after_restore_runs_inside_a_transaction(app, tmp_path):
+    """The only write after the backup copy must be wrapped in BEGIN IMMEDIATE ... COMMIT."""
+    from ballykeel import db as db_module
+    backup = make_backup(app, tmp_path / "bk")
+    statements = []
+    with app.app_context():
+        conn = get_db()
+        conn.set_trace_callback(statements.append)
+        db_module.restore_database(backup, str(tmp_path / "safety"))
+        conn.set_trace_callback(None)
+    update = next(i for i, text in enumerate(statements) if text.startswith("UPDATE catalogue_state"))
+    assert statements[update - 1] == "BEGIN IMMEDIATE"
+    assert statements[update + 1] == "COMMIT"

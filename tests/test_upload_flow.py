@@ -762,3 +762,16 @@ def test_a_rolled_back_uploads_snapshot_is_pruned_by_the_next_apply(app, staff):
         row = db.execute("SELECT status, snapshot_pruned FROM uploads WHERE id = ?", (first,)).fetchone()
         assert (row["status"], row["snapshot_pruned"]) == ("rolled_back", 1)
         assert db.execute("SELECT COUNT(*) FROM part_snapshots WHERE upload_id = ?", (first,)).fetchone()[0] == 0
+
+
+def test_ld1_text_stat_cards_use_the_smaller_text_class(app, staff):
+    upload_id = stage(staff)
+    confirm(staff, app, upload_id)
+    undo(staff, app, upload_id)
+    flat = flatten(text_of(staff.get(f"/staff/uploads/{upload_id}")))
+    assert '<dt>Status</dt><dd class="counts-text">Rolled back</dd>' in flat
+    assert '<dt>Mode</dt><dd class="counts-text">Merge</dd>' in flat
+    assert '<dt>Valid</dt><dd>' in flat  # numbers keep the large size
+    from pathlib import Path
+    css = (Path(__file__).parents[1] / "ballykeel" / "static" / "css" / "style.css").read_text(encoding="utf-8")
+    assert re.search(r"\.counts dd\.counts-text\s*\{[^}]*font-size:\s*1\.1rem", css)

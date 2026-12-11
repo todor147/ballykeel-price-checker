@@ -16,10 +16,6 @@ REQUIRED_TABLES = {"users", "garages", "parts", "uploads", "catalogue_state", "d
 def get_db() -> sqlite3.Connection:
     """One connection per request, cached on flask.g."""
     if "db" not in g:
-        folder = os.path.dirname(os.path.abspath(current_app.config["DATABASE"]))
-        if not os.path.isdir(folder):
-            raise RuntimeError(
-                f"Database folder does not exist: {folder}. Create it or change BALLYKEEL_DATABASE.")
         # isolation_level=None = autocommit. Multi-statement writes use transaction() below.
         db = sqlite3.connect(current_app.config["DATABASE"], isolation_level=None)
         db.row_factory = sqlite3.Row
@@ -59,6 +55,11 @@ def init_app(app) -> None:
     app.config.setdefault("DATABASE", os.environ.get("BALLYKEEL_DATABASE")
                           or os.path.join(app.instance_path, "ballykeel.sqlite"))
     os.makedirs(app.instance_path, exist_ok=True)
+    # Fail at start-up with a clear message, not with a generic 500 on the first request.
+    folder = os.path.dirname(os.path.abspath(app.config["DATABASE"]))
+    if not os.path.isdir(folder):
+        raise RuntimeError(
+            f"Database folder does not exist: {folder}. Create it or change BALLYKEEL_DATABASE.")
     app.teardown_appcontext(close_db)
 
 
@@ -127,5 +128,6 @@ def restore_database(path: str, safety_dir: str) -> Path:
         src.backup(conn)
     # The backup brings its own (possibly older) catalogue version and upload ids. Move the version
     # past both, so a preview or restore page opened before this can never pass the stale check.
-    conn.execute("UPDATE catalogue_state SET version = MAX(?, version) + 1 WHERE id = 1", (before,))
+    with transaction(conn):
+        conn.execute("UPDATE catalogue_state SET version = MAX(?, version) + 1 WHERE id = 1", (before,))
     return safety

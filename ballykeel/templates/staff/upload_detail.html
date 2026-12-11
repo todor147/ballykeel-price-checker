@@ -141,8 +141,8 @@
   {# Summary for an upload that is no longer pending #}
   <h2>Result</h2>
   <dl class="counts">
-    <div><dt>Status</dt><dd>{{ upload.status | replace('_', ' ') | capitalize }}</dd></div>
-    <div><dt>Mode</dt><dd>{{ upload.mode | capitalize }}</dd></div>
+    <div><dt>Status</dt><dd class="counts-text">{{ upload.status | replace('_', ' ') | capitalize }}</dd></div>
+    <div><dt>Mode</dt><dd class="counts-text">{{ upload.mode | capitalize }}</dd></div>
     <div><dt>Rows in file</dt><dd>{{ upload.data_rows }}</dd></div>
     <div><dt>Valid</dt><dd>{{ upload.valid_rows }}</dd></div>
     <div><dt>Skipped</dt><dd>{{ upload.skipped_rows }}</dd></div>
