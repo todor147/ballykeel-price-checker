@@ -110,3 +110,5 @@ PLAN_V2 section 6 numbers these two as 35 and 36. Those numbers were already use
 - `ProxyFix` trusts the forwarded headers, so `BALLYKEEL_PROXY_FIX=1` must only be set behind a proxy that sets them.
 - Secure cookies also turn on HSTS. Browsing to `localhost` over HTTPS with them on would pin it for a year, so the README says to use 127.0.0.1.
 - A restore can't be undone, and an old database after an upgrade causes errors until it is reseeded. Both are stated in the README.
+- Starting with `waitress-serve` when the database folder is missing stops at start-up with a Python traceback whose last line is the "Database folder does not exist" message. Only the `flask` commands print the one-line `Error:` form, because waitress is not a click program.
+- If the live database path holds a file that is not a SQLite database, `restore-db` stops with a `sqlite3.DatabaseError` traceback. Nothing is changed or written. Move that file away and run the restore again. This was already the case before batch D.
