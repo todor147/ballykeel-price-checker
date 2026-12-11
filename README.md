@@ -63,7 +63,7 @@ Start the app, then open http://127.0.0.1:5000/ in a browser:
 flask --app ballykeel run --debug
 ```
 
-Run the tests (491 pass) and the linter:
+Run the tests (510 tests; three Linux-only tests are skipped on Windows) and the linter:
 
 ```powershell
 python -m pytest
@@ -204,7 +204,7 @@ Change the demo logins before real use, or start from `init-db` and add real gar
 This puts a demo on a free PythonAnywhere account, filled by `seed-demo`. It needs Python 3.11 or newer.
 
 1. Sign up for a free Beginner account at pythonanywhere.com.
-2. In a Bash console, run `git clone https://github.com/<you>/ballykeel-price-checker.git` and then `bash ballykeel-price-checker/deploy/pythonanywhere_setup.sh`. The script makes the virtualenv, installs the requirements, creates the secret key file, loads the demo data and prints the values for the next step.
+2. In a Bash console, run `cd ~`, then `git clone https://github.com/<you>/ballykeel-price-checker.git`, then `bash ballykeel-price-checker/deploy/pythonanywhere_setup.sh`. The clone must be at `~/ballykeel-price-checker`; the script refuses to run from anywhere else. The script makes the virtualenv, installs the requirements, creates the secret key file, loads the demo data and prints the values for the next step.
 3. In the Web tab, choose Add a new web app, then Manual configuration, with the same Python version the script printed. Set the source code folder, the virtualenv and the static files mapping (`/static/` to `ballykeel/static` inside the project) to the printed values, and turn on Force HTTPS.
 4. Now that the web app exists, re-run `bash ~/ballykeel-price-checker/deploy/pythonanywhere_setup.sh`. It copies the WSGI file into place. Then click Reload.
 5. Open `https://<username>.pythonanywhere.com`.

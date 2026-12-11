@@ -18,11 +18,14 @@ if not os.path.exists(SECRET_FILE):
         f"Secret key file {SECRET_FILE} is missing. Create it with: "
         f"python3 -c \"import secrets; print(secrets.token_hex(32))\" > {SECRET_FILE} && chmod 600 {SECRET_FILE}"
     )
-with open(SECRET_FILE, encoding="utf-8") as handle:
-    secret = handle.read().strip()
-if len(secret) < 32:
+from deploy.secret_rule import check_secret_file  # noqa: E402
+
+outcome, secret = check_secret_file(SECRET_FILE)
+if outcome == "unreadable":
+    raise RuntimeError(f"Could not read the secret key file {SECRET_FILE}: {secret}")
+if outcome == "invalid":
     raise RuntimeError(
-        f"Secret key file {SECRET_FILE} is empty or too short (need 32 characters or more). "
+        f"Secret key file {SECRET_FILE} is invalid: {secret}. "
         "Delete it and re-run deploy/pythonanywhere_setup.sh to create a new one."
     )
 os.environ["BALLYKEEL_SECRET_KEY"] = secret

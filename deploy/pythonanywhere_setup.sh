@@ -61,25 +61,34 @@ fi
 mkdir -p "$DATA_DIR" "$HOME/ballykeel-backups"
 
 # Write the secret to a temp file first, then move it into place, so an interrupted
-# run never leaves a half-written key. A missing, empty or short file is replaced. The
-# length rule is the WSGI file's: strip whitespace at both ends, then count characters.
+# run never leaves a half-written key. The same rule as the WSGI file decides whether an
+# existing file is usable (deploy/secret_rule.py). A missing or invalid file is replaced;
+# one that cannot be read stops the script and is left alone.
 if [ -d "$SECRET_FILE" ]; then
     echo "$SECRET_FILE is a folder, not a file. Remove it and re-run this script." >&2
     exit 1
 fi
 SECRET_TMP=""
 trap 'rm -f "$SECRET_TMP"' EXIT
-SECRET_LEN=0
-if [ -f "$SECRET_FILE" ]; then
-    SECRET_LEN="$("$VENV/bin/python" -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read().strip()))' \
-        "$SECRET_FILE" 2>/dev/null)" || SECRET_LEN=0
+SECRET_MESSAGE="Created $SECRET_FILE"
+if [ -e "$SECRET_FILE" ]; then
+    CHECK_STATUS=0
+    "$VENV/bin/python" "$PROJECT/deploy/secret_rule.py" "$SECRET_FILE" || CHECK_STATUS=$?
+    case "$CHECK_STATUS" in
+        0) SECRET_MESSAGE="" ;;
+        3) SECRET_MESSAGE="Replaced an invalid $SECRET_FILE with a new key" ;;
+        *)
+            echo "Could not read $SECRET_FILE, so it was left alone. Fix its permissions or remove it, then re-run." >&2
+            exit 1
+            ;;
+    esac
 fi
-if [ "$SECRET_LEN" -lt 32 ]; then
+if [ -n "$SECRET_MESSAGE" ]; then
     # mktemp under umask 077 makes the temp file private (mode 0600).
     SECRET_TMP="$(umask 077 && mktemp "$HOME/.ballykeel_secret.XXXXXX")"
     "$PY" -c 'import secrets; print(secrets.token_hex(32))' > "$SECRET_TMP"
     mv -f "$SECRET_TMP" "$SECRET_FILE"
-    echo "Created $SECRET_FILE"
+    echo "$SECRET_MESSAGE"
 fi
 chmod 600 "$SECRET_FILE"
 
@@ -103,8 +112,11 @@ except sqlite3.Error as exc:
 print("seed" if count == 0 else "skip")
 ' "$DB_FILE")" || exit 1
 if [ "$SEED_STATE" = "seed" ]; then
-    # The key goes to this one command only, so the app does not warn about a random key.
-    (cd "$PROJECT" && BALLYKEEL_SECRET_KEY="$(cat "$SECRET_FILE")" BALLYKEEL_DATABASE="$DB_FILE" \
+    # The key goes to this one command only, so the app does not warn about a random key. The
+    # file passed the check above, and a failing cat here stops the script (set -e) instead of
+    # passing an empty key on.
+    SEED_KEY="$(cat "$SECRET_FILE")"
+    (cd "$PROJECT" && BALLYKEEL_SECRET_KEY="$SEED_KEY" BALLYKEEL_DATABASE="$DB_FILE" \
         "$VENV/bin/flask" --app ballykeel seed-demo --yes)
 else
     echo "Database $DB_FILE already has data, leaving it alone."

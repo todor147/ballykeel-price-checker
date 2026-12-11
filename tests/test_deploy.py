@@ -33,7 +33,7 @@ def fake_home(tmp_path, monkeypatch):
         monkeypatch.setenv(name, "placeholder")
         monkeypatch.delenv(name)
     # The wsgi file inserts the project folder into sys.path; put the list back afterwards.
-    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "path", [str(DEPLOY.parent), *sys.path])
     (tmp_path / "ballykeel-data").mkdir()
     return tmp_path
 
@@ -54,10 +54,36 @@ def test_wsgi_file_without_secret_names_the_file(fake_home):
         runpy.run_path(str(WSGI))
 
 
-@pytest.mark.parametrize("content", ["", "\n", "tooshort", "a" * 31, "  " + "a" * 31 + "  \n"])
-def test_wsgi_file_rejects_an_empty_or_short_secret(fake_home, content):
-    (fake_home / ".ballykeel_secret").write_text(content, encoding="utf-8")
-    with pytest.raises(RuntimeError, match="empty or too short"):
+BAD_SECRETS = {
+    "empty": b"",
+    "newline": b"\n",
+    "short": b"tooshort",
+    "31 chars": b"a" * 31,
+    "31 chars padded": b"  " + b"a" * 31 + b"  \n",
+    "nul bytes": b"\0" * 40,
+    "nul inside": b"a" * 20 + b"\0" + b"a" * 20,
+    "invalid utf-8": b"\xff\xfe" * 20,
+    "inner space": b"a" * 20 + b" " + b"a" * 20,
+    "inner newline": b"a" * 20 + b"\n" + b"a" * 20,
+    "control char": b"a" * 20 + b"\x07" + b"a" * 20,
+}
+GOOD_SECRETS = {"32 chars": b"a" * 32, "padded": b"  " + b"a" * 32 + b"\n", "non-ascii": "\u00e9".encode() * 40}
+
+
+@pytest.mark.parametrize("content", BAD_SECRETS.values(), ids=BAD_SECRETS.keys())
+def test_wsgi_file_rejects_an_invalid_secret(fake_home, content):
+    (fake_home / ".ballykeel_secret").write_bytes(content)
+    with pytest.raises(RuntimeError, match="is invalid"):
+        runpy.run_path(str(WSGI))
+
+
+@pytest.mark.skipif(sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="needs POSIX permissions and a non-root user")
+def test_wsgi_file_reports_an_unreadable_secret(fake_home):
+    secret = fake_home / ".ballykeel_secret"
+    secret.write_text("a" * 40)
+    secret.chmod(0)
+    with pytest.raises(RuntimeError, match="Could not read"):
         runpy.run_path(str(WSGI))
 
 
@@ -119,10 +145,11 @@ con.commit()
 """
 
 
-@pytest.mark.parametrize("content", ["a" * 32, "  " + "a" * 32 + "\n"])
-def test_wsgi_file_accepts_a_32_character_secret(fake_home, content):
-    (fake_home / ".ballykeel_secret").write_text(content, encoding="utf-8")
-    assert runpy.run_path(str(WSGI))["application"].config["SECRET_KEY"] == "a" * 32
+@pytest.mark.parametrize("content", GOOD_SECRETS.values(), ids=GOOD_SECRETS.keys())
+def test_wsgi_file_accepts_a_valid_secret(fake_home, content):
+    (fake_home / ".ballykeel_secret").write_bytes(content)
+    key = runpy.run_path(str(WSGI))["application"].config["SECRET_KEY"]
+    assert key == content.decode("utf-8").strip()
 
 
 def _bash_path(path):
@@ -353,13 +380,45 @@ def test_setup_script_refuses_a_secret_path_that_is_a_folder(setup_env):
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
-@pytest.mark.parametrize("content,kept", [("a" * 31, False), ("a" * 32, True),
-                                          ("  " + "a" * 31 + "  \n", False), ("  " + "a" * 32 + "\n", True)])
-def test_setup_script_uses_the_same_length_rule_as_the_wsgi_file(setup_env, content, kept):
+@pytest.mark.parametrize("content", BAD_SECRETS.values(), ids=BAD_SECRETS.keys())
+def test_setup_script_replaces_an_invalid_secret(setup_env, content):
     secret_file = setup_env.home / ".ballykeel_secret"
-    secret_file.write_text(content)
-    assert setup_env().returncode == 0
-    assert (secret_file.read_text() == content) is kept
+    secret_file.write_bytes(content)
+    result = setup_env()
+    assert result.returncode == 0, result.stderr
+    assert "Replaced an invalid" in result.stdout
+    assert "Created" not in result.stdout
+    new_secret = secret_file.read_text().strip()
+    assert len(new_secret) == 64
+    assert new_secret not in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@pytest.mark.parametrize("content", GOOD_SECRETS.values(), ids=GOOD_SECRETS.keys())
+def test_setup_script_keeps_a_valid_secret(setup_env, content):
+    secret_file = setup_env.home / ".ballykeel_secret"
+    secret_file.write_bytes(content)
+    result = setup_env()
+    assert result.returncode == 0, result.stderr
+    assert secret_file.read_bytes() == content
+    assert "Created" not in result.stdout and "Replaced" not in result.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@pytest.mark.skipif(sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="needs POSIX permissions and a non-root user")
+def test_setup_script_stops_on_an_unreadable_secret(setup_env):
+    secret_file = setup_env.home / ".ballykeel_secret"
+    secret_file.write_text("a" * 40)
+    secret_file.chmod(0)
+    try:
+        result = setup_env()
+    finally:
+        secret_file.chmod(0o600)
+    assert result.returncode != 0
+    assert "left alone" in result.stderr
+    assert secret_file.read_text() == "a" * 40
+    assert not (setup_env.stubs / "seed_calls").exists()
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
