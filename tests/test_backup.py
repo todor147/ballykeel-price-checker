@@ -267,3 +267,70 @@ def test_the_version_bump_after_restore_runs_inside_a_transaction(app, tmp_path)
     update = next(i for i, text in enumerate(statements) if text.startswith("UPDATE catalogue_state"))
     assert statements[update - 1] == "BEGIN IMMEDIATE"
     assert statements[update + 1] == "COMMIT"
+
+
+# ---- fix round D2 ----
+
+def fresh_app(tmp_path, name):
+    from ballykeel import create_app
+    folder = tmp_path / name
+    folder.mkdir()
+    return create_app({"TESTING": True, "SECRET_KEY": "x", "WTF_CSRF_ENABLED": False,
+                       "PASSWORD_HASH_METHOD": "pbkdf2:sha256:1000",
+                       "DATABASE": str(folder / "ballykeel.sqlite"), "BACKUP_DIR": str(folder / "backups")})
+
+
+@pytest.mark.parametrize("existing", ["no file", "empty file"])
+def test_restore_into_a_new_machine_works_and_skips_the_safety_copy(tmp_path, existing):
+    source = fresh_app(tmp_path, "old-machine")
+    assert source.test_cli_runner().invoke(args=["seed-demo", "--yes"]).exit_code == 0
+    backup = make_backup(source, tmp_path / "carried")
+
+    target = fresh_app(tmp_path, "new-machine")  # an existing folder, no database yet
+    if existing == "empty file":
+        Path(target.config["DATABASE"]).write_bytes(b"")
+    result = target.test_cli_runner().invoke(args=["restore-db", backup, "--yes"])
+    assert result.exit_code == 0, result.output
+    assert "There was no existing data to save." in result.output
+    assert live_parts(target) == 35
+    with target.app_context():
+        assert get_db().execute("SELECT version FROM catalogue_state").fetchone()[0] >= 2
+    assert not Path(target.config["BACKUP_DIR"]).exists()  # no useless safety copy
+
+
+def test_restore_version_is_the_larger_of_live_and_backup_plus_one(app, tmp_path):
+    """Back up at version 1, move live to 2, open a preview at 2, restore the old backup: version 3."""
+    import re
+
+    from conftest import STAFF_LOGIN, login, upload
+    backup = make_backup(app, tmp_path / "bk")  # catalogue version 1
+    client = app.test_client()
+    login(client, *STAFF_LOGIN)
+
+    def seen_version(location):
+        page = client.get(location).get_data(as_text=True)
+        return re.search(r'name="seen_version" value="(\d+)"', page).group(1)
+
+    one = b"part_number,description,list_price,stock\nNEW-1,Another part,5.00,1\n"
+    two = b"part_number,description,list_price,stock\nNEW-2,Third part,6.00,1\n"
+    first = upload(client, one).headers["Location"]
+    applied = client.post(first + "/confirm", data={"mode": "merge", "seen_version": seen_version(first)})
+    assert applied.status_code == 302
+    second = upload(client, two).headers["Location"]
+    old_preview = seen_version(second)
+    assert old_preview == "2"
+
+    result = app.test_cli_runner().invoke(args=["restore-db", backup, "--yes"])
+    assert result.exit_code == 0, result.output
+    with app.app_context():
+        # max(live 2, backup 1) + 1. "version + 1" would give 2, and reading the live version after
+        # the copy would also give 2: both would let the old preview through.
+        assert get_db().execute("SELECT version FROM catalogue_state").fetchone()[0] == 3
+
+    upload(client, one)  # ids come back: this is upload 2 again...
+    again = upload(client, two).headers["Location"]  # ...and the lost upload 3's id is reused
+    assert again == second
+    resp = client.post(second + "/confirm", data={"mode": "merge", "seen_version": old_preview},
+                       follow_redirects=True)
+    assert "The catalogue changed since you opened this preview." in resp.get_data(as_text=True)
+    assert live_parts(app) == 5

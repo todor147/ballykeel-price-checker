@@ -1,5 +1,9 @@
 """Command line helpers and settings read from the environment."""
 import logging
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -100,3 +104,19 @@ def test_gd2_the_environment_variable_is_checked_too(monkeypatch, tmp_path):
     monkeypatch.setenv("BALLYKEEL_DATABASE", str(tmp_path / "nope" / "x.sqlite"))
     with pytest.raises(RuntimeError, match="Database folder does not exist"):
         create_app({"TESTING": True, "SECRET_KEY": "x"})
+
+
+@pytest.mark.parametrize("command", [["seed-demo", "--yes"], ["backup-db"], ["prune-snapshots"]])
+def test_gd2_flask_commands_print_one_clean_error_line(tmp_path, command):
+    """Run the real `flask` entry point (CliRunner skips Flask's app loading, which is where this fails)."""
+    env = {**os.environ, "BALLYKEEL_DATABASE": str(tmp_path / "missing" / "x.sqlite"),
+           "BALLYKEEL_SECRET_KEY": "x", "BALLYKEEL_BACKUP_DIR": str(tmp_path / "bk")}
+    result = subprocess.run([sys.executable, "-m", "flask", "--app", "ballykeel", *command],
+                            cwd=Path(__file__).parents[1], env=env, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr + result.stdout
+    lines = [ln for ln in (result.stderr + result.stdout).splitlines() if ln.strip()]
+    assert len(lines) == 1, lines
+    assert lines[0].startswith("Error: Database folder does not exist: ")
+    assert lines[0].endswith("Create it or change BALLYKEEL_DATABASE.")
+    assert not (tmp_path / "missing").exists()

@@ -90,7 +90,10 @@ def register(app) -> None:
             safety = restore_database(file, app.config["BACKUP_DIR"])
         except ValueError as exc:
             raise click.ClickException(str(exc)) from exc
-        click.echo(f"Restored from {file}. The previous data was saved to {safety}.")
+        if safety is None:
+            click.echo(f"Restored from {file}. There was no existing data to save.")
+        else:
+            click.echo(f"Restored from {file}. The previous data was saved to {safety}.")
 
     @app.cli.command("prune-snapshots")
     @click.option("--keep", type=click.IntRange(min=1), default=None,

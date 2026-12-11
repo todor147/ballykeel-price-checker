@@ -5,12 +5,18 @@ from contextlib import closing, contextmanager
 from importlib import resources
 from pathlib import Path
 
+import click
 from flask import current_app, g
 
 from ballykeel import timefmt
 
 SCHEMA_VERSION = 2  # must equal PRAGMA user_version in schema.sql
 REQUIRED_TABLES = {"users", "garages", "parts", "uploads", "catalogue_state", "discount_rates"}
+
+
+class DatabaseFolderError(click.ClickException, RuntimeError):
+    """The database folder is missing. A ClickException so `flask ...` commands print one clean
+    `Error:` line and exit 1; a RuntimeError so code and tests that expect one still work."""
 
 
 def get_db() -> sqlite3.Connection:
@@ -58,7 +64,7 @@ def init_app(app) -> None:
     # Fail at start-up with a clear message, not with a generic 500 on the first request.
     folder = os.path.dirname(os.path.abspath(app.config["DATABASE"]))
     if not os.path.isdir(folder):
-        raise RuntimeError(
+        raise DatabaseFolderError(
             f"Database folder does not exist: {folder}. Create it or change BALLYKEEL_DATABASE.")
     app.teardown_appcontext(close_db)
 
@@ -114,20 +120,28 @@ def check_backup_file(path: str) -> None:
         raise ValueError(f"That database is missing tables: {', '.join(missing)}.")
 
 
-def restore_database(path: str, safety_dir: str) -> Path:
+def restore_database(path: str, safety_dir: str) -> Path | None:
     """Replace the live data with a backup. Saves a safety copy of the live data first and
-    returns its path. Stop the app before running this."""
+    returns its path, or None when the live database has no data yet (a new machine: nothing
+    worth saving, and a copy of an empty file would only be clutter). Stop the app before running this."""
     live = current_app.config["DATABASE"]
     if os.path.exists(live) and os.path.samefile(path, live):
         raise ValueError("That is the live database.")
     check_backup_file(path)
-    safety = backup_database(safety_dir, "-before-restore")
     conn = get_db()
-    before = conn.execute("SELECT version FROM catalogue_state WHERE id = 1").fetchone()[0]
+    has_data = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'catalogue_state'").fetchone() is not None
+    safety = None
+    before = 0  # no live catalogue yet: only the restored version counts
+    if has_data:
+        safety = backup_database(safety_dir, "-before-restore")
+        before = conn.execute("SELECT version FROM catalogue_state WHERE id = 1").fetchone()[0]
     with closing(_open_read_only(path)) as src:
         src.backup(conn)
     # The backup brings its own (possibly older) catalogue version and upload ids. Move the version
     # past both, so a preview or restore page opened before this can never pass the stale check.
+    # (Between the copy and this bump the old version is briefly visible; that is fine because the
+    # app must be stopped while restoring.)
     with transaction(conn):
         conn.execute("UPDATE catalogue_state SET version = MAX(?, version) + 1 WHERE id = 1", (before,))
     return safety

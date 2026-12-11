@@ -63,7 +63,7 @@ Start the app, then open http://127.0.0.1:5000/ in a browser:
 flask --app ballykeel run --debug
 ```
 
-Run the tests (434 pass) and the linter:
+Run the tests (440 pass) and the linter:
 
 ```powershell
 python -m pytest
@@ -147,7 +147,7 @@ flask --app ballykeel backup-db
 
 Files go to `BALLYKEEL_BACKUP_DIR` (default `ballykeel-backups` in your home folder) and are named like `ballykeel-20261210-020000Z.sqlite`. Use `--dir PATH` for another folder. Old backups are never deleted for you.
 
-`restore-db FILE` replaces all data with a backup. It checks the file first (a SQLite database, not damaged, the same schema version, the right tables), saves a safety copy of the current data into the backup folder as `...-before-restore.sqlite`, then restores. **Stop the app before you run it**, and set a new `BALLYKEEL_SECRET_KEY` before you start it again so every session ends (a backup can bring back older user ids and session numbers). The catalogue version moves forward on its own, so a preview that was open during the restore is refused as out of date. Add `--yes` to skip the question.
+`restore-db FILE` replaces all data with a backup. It checks the file first (a SQLite database, not damaged, the same schema version, the right tables), saves a safety copy of the current data into the backup folder as `...-before-restore.sqlite` (skipped when there is no data yet, for example on a new machine), then restores. On a new machine, create the database folder first; the restore creates the database file. **Stop the app before you run it**, and set a new `BALLYKEEL_SECRET_KEY` before you start it again so every session ends (a backup can bring back older user ids and session numbers). The catalogue version moves forward on its own, so a preview that was open during the restore is refused as out of date. Add `--yes` to skip the question.
 
 ```powershell
 flask --app ballykeel restore-db "$HOME\ballykeel-backups\ballykeel-20261210-020000Z.sqlite"
@@ -178,7 +178,7 @@ $env:BALLYKEEL_SECURE_COOKIES = "1"
 flask --app ballykeel run --cert=adhoc
 ```
 
-Browse to https://127.0.0.1:5000 (not `localhost`). With `BALLYKEEL_SECURE_COOKIES=1`, open the app only over `https://`: over plain `http://` the browser drops the session cookie and every login shows "Form expired". The browser warns that the certificate is self-signed; accept it for local use. Use the IP address because `BALLYKEEL_SECURE_COOKIES=1` also turns on the `Strict-Transport-Security` header, and a browser that sees it for `localhost` would insist on HTTPS for `localhost` for a year.
+Browse to https://127.0.0.1:5000 (not `localhost`). With `BALLYKEEL_SECURE_COOKIES=1`, open the app only over `https://`. On a real hostname over plain `http://` the browser drops the session cookie and every login attempt shows "Form expired". Chromium-based browsers make an exception for `127.0.0.1` and `localhost`, so the problem shows up on a real hostname; Firefox was not checked. The browser warns that the certificate is self-signed; accept it for local use. Use the IP address because `BALLYKEEL_SECURE_COOKIES=1` also turns on the `Strict-Transport-Security` header, and a browser that sees it for `localhost` would insist on HTTPS for `localhost` for a year.
 
 Over HTTPS, Flask-WTF also requires a same-origin `Referer` header on every form post. Browsers send one (the app sets `Referrer-Policy: same-origin`), but a privacy extension that strips `Referer` makes forms fail with "Form expired".
 
