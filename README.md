@@ -105,25 +105,6 @@ These accounts are created by `seed-demo` and are published here on purpose. The
 | Garage | O'Brien Motors (BK-1002) | Silver | obrien@garage.test | Silver-Demo-2026! |
 | Garage | Shannonside Autos (BK-1003) | Gold | shannonside@garage.test | Gold-Demo-2026! |
 
-## Demo script
-
-`seed-demo` loads `sample_data/parts_catalogue.csv` (35 parts) as upload 1. Then:
-
-1. Log in as each garage and search `brake`, `BRK-1042`, `brk1042` and `zz`. The same part shows a different price for each level, and `brk1042` finds `BRK-1042`. A search with no match says so. Press "Inc VAT" to see every price with 23% VAT added, then "Ex VAT" to go back.
-2. Log in as staff and upload `sample_data/parts_sample.csv` in merge mode. The preview shows 0 new, 3 changed, 1 unchanged and 3 skipped rows (lines 2, 7 and 8). The Replace form below it would remove 29 parts, which needs a tick, while BRK-1042 and EXH-7710 are kept because they are named in skipped rows. Press "Apply as Merge" (no tick needed).
-3. Open the dashboard and use "Undo this upload". The restore page shows what comes back and what changes back, and asks for a tick before it restores.
-4. Upload `sample_data/parts_wrong_file.csv` (a customer list). It is rejected because the columns are wrong, and nothing changes.
-5. Upload `sample_data/parts_suspicious_update.csv` in replace mode. It has the right headers but prices in cents and only 8 parts, so the preview shows warnings. The Replace form is blocked until you tick "I've read the warnings and want to go ahead".
-6. Upload `sample_data/parts_bad_rows.csv`. The preview shows 3 valid rows, 14 skipped rows with the reason for each, and 1 blank line ignored.
-7. On the Garages page, change O'Brien Motors to Gold. Log in as `obrien@garage.test` and check the prices dropped to the Gold level.
-8. On the Rates page, set Silver to 17. The Parts page now shows "Silver (17%)", and O'Brien's prices follow on the next click (if O'Brien is still Silver).
-9. On the Garages page, add a garage. The temporary password is shown once. Log in as that garage: you are sent to the change password page and can't go anywhere else until you choose a new password.
-10. Enter a wrong password 5 times for the garage you added in step 9. The login is paused for 15 minutes. On its Manage page, press Unlock. Turn its login off while it is logged in: its next click goes to the login page. Turn it back on afterwards.
-11. Use "Reset password" on the Manage page of the garage you added in step 9 (tick the box). The old session ends, and the temporary password leads to the change password page.
-12. Open the upload history. Older uploads that lost their saved copy say "Can't restore".
-13. Run `flask --app ballykeel backup-db`, delete the parts some way you like, then stop the app and run `flask --app ballykeel restore-db <the file> --yes`.
-14. Log out and press the browser back button. No price page is shown from cache.
-
 ## Backups
 
 `backup-db` writes a consistent copy of the database using the SQLite backup API. It is safe to run while the app is running:
@@ -182,7 +163,7 @@ Other files:
 - `ballykeel/cli.py`: the commands (`init-db`, `seed-demo`, `backup-db`, `restore-db`, `prune-snapshots`).
 - `ballykeel/templates/` and `ballykeel/static/`.
 - `tests/`: the automated tests, including `test_e2e.py` (one long journey) and `test_csrf.py`.
-- `sample_data/`: the demo catalogue and the CSV files used in the demo script.
+- `sample_data/`: the demo catalogue and sample CSV files, including bad and wrong files for trying the upload checks.
 - `deploy/`: the PythonAnywhere setup script, WSGI file and the shared secret key rule.
 - `docs/`: the plan (`PLAN.md`), the build record (`BUILD_LOG.md`), the submission note and the reply to Mary.
 - `requirements.txt` (what the app needs), `requirements-dev.txt` (adds pytest, pytest-cov and ruff), `ruff.toml` and `pytest.ini`.
