@@ -330,7 +330,11 @@ def test_setup_script_never_seeds_a_locked_database(setup_env):
     assert result.returncode != 0
     assert "not seeding" in result.stderr
     assert _seed_calls(setup_env) == []
-    marker = sqlite3.connect(path).execute("SELECT value FROM marker").fetchone()
+    check = sqlite3.connect(path)
+    try:
+        marker = check.execute("SELECT value FROM marker").fetchone()
+    finally:
+        check.close()
     assert marker == ("keep me",)
 
 
