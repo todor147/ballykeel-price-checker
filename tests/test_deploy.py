@@ -1,5 +1,7 @@
+import os
 import runpy
 import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -76,29 +78,40 @@ case "$1" in
     case "$2" in
     *version_info*) echo "${STUB_VERSION:-3.13}" ;;
     *secrets*)
+        [ -n "$STUB_SECRET_FAIL" ] && exit 1
         n=$(cat "$STUB_DIR/counter" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "$STUB_DIR/counter"
         printf '%064d\\n' "$n" ;;
     esac ;;
 esac
 """
 
+# The venv python is real except for pip and, when asked, the version it reports, so the
+# script's database probe runs against real sqlite files.
 VENV_PYTHON_STUB = """#!/bin/sh
 case "$1" in
 -m) exit 0 ;;
 -c)
     case "$2" in
-    *version_info*) echo "${STUB_VENV_VERSION:-3.13}" ;;
-    *sqlite3*) cat "$3.users" 2>/dev/null || echo 0 ;;
+    *version_info*) [ -n "$STUB_VENV_VERSION" ] && { echo "$STUB_VENV_VERSION"; exit 0; } ;;
     esac ;;
 esac
+exec "$REAL_PYTHON" "$@"
 """
 
 FLASK_STUB = """#!/bin/sh
 echo "$BALLYKEEL_DATABASE" >> "$STUB_DIR/seed_calls"
-touch "$BALLYKEEL_DATABASE"
-[ -n "$STUB_SEED_FAIL" ] && exit 1
-echo 3 > "$BALLYKEEL_DATABASE.users"
-echo "Demo data loaded."
+if [ -n "$STUB_SEED_FAIL" ]; then
+    : > "$BALLYKEEL_DATABASE"
+    exit 1
+fi
+exec "$REAL_PYTHON" -c "
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute('DROP TABLE IF EXISTS users')
+con.execute('CREATE TABLE users (id INTEGER PRIMARY KEY)')
+con.execute('INSERT INTO users DEFAULT VALUES')
+con.commit()
+" "$BALLYKEEL_DATABASE"
 """
 
 
@@ -124,8 +137,14 @@ def setup_env(tmp_path):
         "PATH": f"{_bash_path(stubs)}:/usr/bin:/bin",
         "HOME": home.as_posix(),
         "STUB_DIR": stubs.as_posix(),
+        "REAL_PYTHON": Path(sys.executable).as_posix(),
         "BALLYKEEL_WSGI_DIR": wsgi_dir.as_posix(),
     }
+
+    # Windows needs these, or its Python makes a folder called %SystemDrive% in the working directory.
+    for name in ("SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP"):
+        if name in os.environ:
+            env[name] = os.environ[name]
 
     def run(*args, **extra):
         return subprocess.run(
@@ -162,6 +181,98 @@ def test_setup_script_is_safe_to_rerun(setup_env):
     assert len(new_secret) == 64 and new_secret != secret
     assert new_secret not in third.stdout + third.stderr
     assert not list(home.glob(".ballykeel_secret.*"))
+
+    (home / ".ballykeel_secret").write_text("short\n")
+    fourth = run()
+    assert fourth.returncode == 0, fourth.stderr
+    assert len((home / ".ballykeel_secret").read_text().strip()) == 64
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_cleans_up_when_the_secret_cannot_be_made(setup_env):
+    result = setup_env(STUB_SECRET_FAIL="1")
+    assert result.returncode != 0
+    assert not (setup_env.home / ".ballykeel_secret").exists()
+    assert not list(setup_env.home.glob(".ballykeel_secret.*"))
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_rejects_an_old_virtualenv(setup_env):
+    assert setup_env().returncode == 0
+    result = setup_env(STUB_VENV_VERSION="3.9")
+    assert result.returncode != 0
+    assert "rm -rf" in result.stderr and "3.11 or newer" in result.stderr
+
+
+def _make_db(setup_env, with_users_table=True, user_rows=1):
+    folder = setup_env.home / "ballykeel-data"
+    folder.mkdir(exist_ok=True)
+    path = folder / "ballykeel.sqlite"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE marker (value TEXT)")
+    con.execute("INSERT INTO marker VALUES ('keep me')")
+    if with_users_table:
+        con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY)")
+        for _ in range(user_rows):
+            con.execute("INSERT INTO users DEFAULT VALUES")
+    con.commit()
+    con.close()
+    return path
+
+
+def _seed_calls(setup_env):
+    calls = setup_env.stubs / "seed_calls"
+    return calls.read_text().split() if calls.exists() else []
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_never_seeds_a_locked_database(setup_env):
+    path = _make_db(setup_env)
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        result = setup_env()
+    finally:
+        holder.rollback()
+        holder.close()
+    assert result.returncode != 0
+    assert "not seeding" in result.stderr
+    assert _seed_calls(setup_env) == []
+    marker = sqlite3.connect(path).execute("SELECT value FROM marker").fetchone()
+    assert marker == ("keep me",)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_never_seeds_over_a_garbage_file(setup_env):
+    folder = setup_env.home / "ballykeel-data"
+    folder.mkdir()
+    (folder / "ballykeel.sqlite").write_bytes(b"this is not a database" * 100)
+    result = setup_env()
+    assert result.returncode != 0
+    assert "not seeding" in result.stderr
+    assert _seed_calls(setup_env) == []
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_seeds_when_there_is_no_users_table(setup_env):
+    _make_db(setup_env, with_users_table=False)
+    assert setup_env().returncode == 0
+    assert len(_seed_calls(setup_env)) == 1
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_seeds_when_the_users_table_is_empty(setup_env):
+    _make_db(setup_env, user_rows=0)
+    assert setup_env().returncode == 0
+    assert len(_seed_calls(setup_env)) == 1
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_leaves_a_database_with_users_alone(setup_env):
+    _make_db(setup_env)
+    result = setup_env()
+    assert result.returncode == 0, result.stderr
+    assert _seed_calls(setup_env) == []
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")

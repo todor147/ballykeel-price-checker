@@ -26,13 +26,16 @@ if [ -z "$PY" ] || ! command -v "$PY" >/dev/null 2>&1; then
 fi
 version_of() { "$1" -c 'import sys; print("%d.%d" % sys.version_info[:2])'; }
 PY_VERSION="$(version_of "$PY")"
-case "$PY_VERSION" in
-    3.1[1-9] | 3.[2-9][0-9]) ;;
-    *)
-        echo "$PY is Python $PY_VERSION, but the app needs Python 3.11 or newer." >&2
-        exit 1
-        ;;
-esac
+is_supported() {
+    case "$1" in
+        3.1[1-9] | 3.[2-9][0-9]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+if ! is_supported "$PY_VERSION"; then
+    echo "$PY is Python $PY_VERSION, but the app needs Python 3.11 or newer." >&2
+    exit 1
+fi
 echo "Using $PY (Python $PY_VERSION)"
 
 if [ ! -x "$VENV/bin/python" ]; then
@@ -40,37 +43,54 @@ if [ ! -x "$VENV/bin/python" ]; then
     "$PY" -m venv "$VENV"
 fi
 VENV_VERSION="$(version_of "$VENV/bin/python")"
+if ! is_supported "$VENV_VERSION"; then
+    echo "The virtualenv $VENV uses Python $VENV_VERSION, but the app needs 3.11 or newer." >&2
+    echo "Delete it with: rm -rf '$VENV' and re-run this script." >&2
+    exit 1
+fi
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
 "$VENV/bin/python" -m pip install --quiet -r "$PROJECT/requirements.txt"
 
 mkdir -p "$DATA_DIR" "$HOME/ballykeel-backups"
 
 # Write the secret to a temp file first, then move it into place, so an interrupted
-# run never leaves a half-written key. An empty file counts as missing.
-if [ ! -s "$SECRET_FILE" ]; then
+# run never leaves a half-written key. A missing, empty or short (under 32 characters)
+# file is replaced, the same rule the WSGI file applies.
+SECRET_TMP=""
+trap 'rm -f "$SECRET_TMP"' EXIT
+SECRET_LEN=0
+if [ -f "$SECRET_FILE" ]; then
+    SECRET_LEN=$(($(tr -d '[:space:]' < "$SECRET_FILE" | wc -c)))
+fi
+if [ "$SECRET_LEN" -lt 32 ]; then
     SECRET_TMP="$(umask 077 && mktemp "$HOME/.ballykeel_secret.XXXXXX")"
     "$PY" -c 'import secrets; print(secrets.token_hex(32))' > "$SECRET_TMP"
-    if [ ! -s "$SECRET_TMP" ]; then
-        rm -f "$SECRET_TMP"
-        echo "Could not generate a secret key." >&2
-        exit 1
-    fi
     chmod 600 "$SECRET_TMP"
     mv -f "$SECRET_TMP" "$SECRET_FILE"
     echo "Created $SECRET_FILE"
 fi
 chmod 600 "$SECRET_FILE"
 
-# seed-demo creates the database file before it fills it, so ask the database itself
-# whether it has users. A missing file, a missing table or zero users all mean "seed".
-USER_COUNT="$("$VENV/bin/python" -c '
-import sqlite3, sys
+# seed-demo drops every table, so only seed when it is certain there is no data: the file
+# is missing, has no users table, or the users table is empty. Any other problem (locked,
+# corrupt, unreadable) stops the script instead of risking the existing data.
+SEED_STATE="$("$VENV/bin/python" -c '
+import os, pathlib, sqlite3, sys
+path = sys.argv[1]
+if not os.path.exists(path):
+    print("seed")
+    sys.exit(0)
 try:
-    print(sqlite3.connect(sys.argv[1]).execute("SELECT COUNT(*) FROM users").fetchone()[0])
-except sqlite3.Error:
-    print(0)
-' "$DB_FILE")"
-if [ "$USER_COUNT" -eq 0 ]; then
+    con = sqlite3.connect(pathlib.Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+    has_users = con.execute("SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?", ("table", "users")).fetchone()
+    count = con.execute("SELECT COUNT(*) FROM users").fetchone()[0] if has_users else 0
+    con.close()
+except sqlite3.Error as exc:
+    print(f"could not read the database {path}: {exc}; not seeding", file=sys.stderr)
+    sys.exit(2)
+print("seed" if count == 0 else "skip")
+' "$DB_FILE")" || exit 1
+if [ "$SEED_STATE" = "seed" ]; then
     (cd "$PROJECT" && BALLYKEEL_DATABASE="$DB_FILE" "$VENV/bin/flask" --app ballykeel seed-demo --yes)
 else
     echo "Database $DB_FILE already has data, leaving it alone."
