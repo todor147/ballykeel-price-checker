@@ -1,2 +1,4 @@
 * text=auto
 *.csv text eol=lf
+*.sh text eol=lf
+deploy/*.py text eol=lf

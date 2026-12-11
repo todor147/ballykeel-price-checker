@@ -63,7 +63,7 @@ Start the app, then open http://127.0.0.1:5000/ in a browser:
 flask --app ballykeel run --debug
 ```
 
-Run the tests (440 pass) and the linter:
+Run the tests (443 pass) and the linter:
 
 ```powershell
 python -m pytest
@@ -198,6 +198,23 @@ Set these before you start it:
 - `BALLYKEEL_DATABASE` and `BALLYKEEL_BACKUP_DIR`: folders outside the project's web-facing files and outside OneDrive.
 
 Change the demo logins before real use, or start from `init-db` and add real garages from the Garages page. The app has not had an independent security review.
+
+#### PythonAnywhere (public demo)
+
+This puts a demo on a free PythonAnywhere account, filled by `seed-demo`. It needs Python 3.11 or newer.
+
+1. Sign up for a free Beginner account at pythonanywhere.com.
+2. In a Bash console, run `git clone https://github.com/<you>/ballykeel-price-checker.git` and then `bash ballykeel-price-checker/deploy/pythonanywhere_setup.sh`. The script makes the virtualenv, installs the requirements, creates the secret key file, loads the demo data and prints the values for the next step.
+3. In the Web tab, choose Add a new web app, then Manual configuration, with the same Python version the script printed. Set the source code folder, the virtualenv and the static files mapping (`/static/` to `ballykeel/static` inside the project) to the printed values, and turn on Force HTTPS.
+4. Run the setup script again, or the `cp` command it printed, to install the WSGI file. Then click Reload.
+5. Open `https://<username>.pythonanywhere.com`.
+
+Notes:
+
+- Free web apps must be renewed in the Web tab every month (it shows "Run until 1 month from today"), or the site is switched off. PythonAnywhere emails a week before that happens.
+- The demo logins are public, so anyone can change the demo data. To reset it, run `cd ~/ballykeel-price-checker && BALLYKEEL_DATABASE=~/ballykeel-data/ballykeel.sqlite ~/.virtualenvs/ballykeel/bin/flask --app ballykeel seed-demo --yes`. Use the same `BALLYKEEL_DATABASE` as the WSGI file.
+- To update the site, run `git pull` in `~/ballykeel-price-checker`, then click Reload. Run `seed-demo --yes` again if the update changes the database layout.
+- The secret key lives in `~/.ballykeel_secret`. Keep it private.
 
 ## Project layout
 
