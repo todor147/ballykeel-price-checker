@@ -3,13 +3,20 @@
 # Usage: bash deploy/pythonanywhere_setup.sh [python3.11|python3.12|python3.13]
 set -euo pipefail
 
-PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 VENV="$HOME/.virtualenvs/ballykeel"
 SECRET_FILE="$HOME/.ballykeel_secret"
 DATA_DIR="$HOME/ballykeel-data"
 DB_FILE="$DATA_DIR/ballykeel.sqlite"
 WSGI_DIR="${BALLYKEEL_WSGI_DIR:-/var/www}"
 WSGI_SRC="$PROJECT/deploy/pythonanywhere_wsgi.py"
+
+# The WSGI file imports the app from ~/ballykeel-price-checker, so the code must live there.
+if [ ! "$PROJECT" -ef "$HOME/ballykeel-price-checker" ]; then
+    echo "This project is in $PROJECT, but the WSGI file expects it in $HOME/ballykeel-price-checker." >&2
+    echo "Clone it there (git clone ... ~/ballykeel-price-checker) and run the script from that copy." >&2
+    exit 1
+fi
 
 PY="${1:-}"
 if [ -z "$PY" ]; then
@@ -48,24 +55,29 @@ if ! is_supported "$VENV_VERSION"; then
     echo "Delete it with: rm -rf '$VENV' and re-run this script." >&2
     exit 1
 fi
-"$VENV/bin/python" -m pip install --quiet --upgrade pip
-"$VENV/bin/python" -m pip install --quiet -r "$PROJECT/requirements.txt"
+"$VENV/bin/python" -m pip install --quiet --no-cache-dir --upgrade pip
+"$VENV/bin/python" -m pip install --quiet --no-cache-dir -r "$PROJECT/requirements.txt"
 
 mkdir -p "$DATA_DIR" "$HOME/ballykeel-backups"
 
 # Write the secret to a temp file first, then move it into place, so an interrupted
-# run never leaves a half-written key. A missing, empty or short (under 32 characters)
-# file is replaced, the same rule the WSGI file applies.
+# run never leaves a half-written key. A missing, empty or short file is replaced. The
+# length rule is the WSGI file's: strip whitespace at both ends, then count characters.
+if [ -d "$SECRET_FILE" ]; then
+    echo "$SECRET_FILE is a folder, not a file. Remove it and re-run this script." >&2
+    exit 1
+fi
 SECRET_TMP=""
 trap 'rm -f "$SECRET_TMP"' EXIT
 SECRET_LEN=0
 if [ -f "$SECRET_FILE" ]; then
-    SECRET_LEN=$(($(tr -d '[:space:]' < "$SECRET_FILE" | wc -c)))
+    SECRET_LEN="$("$VENV/bin/python" -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read().strip()))' \
+        "$SECRET_FILE" 2>/dev/null)" || SECRET_LEN=0
 fi
 if [ "$SECRET_LEN" -lt 32 ]; then
+    # mktemp under umask 077 makes the temp file private (mode 0600).
     SECRET_TMP="$(umask 077 && mktemp "$HOME/.ballykeel_secret.XXXXXX")"
     "$PY" -c 'import secrets; print(secrets.token_hex(32))' > "$SECRET_TMP"
-    chmod 600 "$SECRET_TMP"
     mv -f "$SECRET_TMP" "$SECRET_FILE"
     echo "Created $SECRET_FILE"
 fi
@@ -91,7 +103,9 @@ except sqlite3.Error as exc:
 print("seed" if count == 0 else "skip")
 ' "$DB_FILE")" || exit 1
 if [ "$SEED_STATE" = "seed" ]; then
-    (cd "$PROJECT" && BALLYKEEL_DATABASE="$DB_FILE" "$VENV/bin/flask" --app ballykeel seed-demo --yes)
+    # The key goes to this one command only, so the app does not warn about a random key.
+    (cd "$PROJECT" && BALLYKEEL_SECRET_KEY="$(cat "$SECRET_FILE")" BALLYKEEL_DATABASE="$DB_FILE" \
+        "$VENV/bin/flask" --app ballykeel seed-demo --yes)
 else
     echo "Database $DB_FILE already has data, leaving it alone."
 fi

@@ -30,8 +30,11 @@ os.environ["BALLYKEEL_SECRET_KEY"] = secret
 os.environ.setdefault("BALLYKEEL_DATABASE", os.path.join(HOME, "ballykeel-data", "ballykeel.sqlite"))
 os.environ.setdefault("BALLYKEEL_BACKUP_DIR", os.path.join(HOME, "ballykeel-backups"))
 os.environ.setdefault("BALLYKEEL_SECURE_COOKIES", "1")
-# PythonAnywhere always serves apps through its own front-end proxy, which sets the
-# X-Forwarded-* headers, so trusting them is safe here.
+# PythonAnywhere serves web apps through its own front-end proxy, and ProxyFix trusts one hop of
+# X-Forwarded-For, -Proto and -Host. Checked live on 11 Dec 2026: Flask-WTF only checks the
+# Referer when request.is_secure, and a POST with a missing or cross-site Referer got 400,
+# so the proxy does set X-Forwarded-Proto. X-Forwarded-Host was not checked on its own,
+# and the app never builds external URLs.
 os.environ.setdefault("BALLYKEEL_PROXY_FIX", "1")
 
 from ballykeel import create_app  # noqa: E402

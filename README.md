@@ -63,7 +63,7 @@ Start the app, then open http://127.0.0.1:5000/ in a browser:
 flask --app ballykeel run --debug
 ```
 
-Run the tests (476 pass) and the linter:
+Run the tests (491 pass) and the linter:
 
 ```powershell
 python -m pytest
@@ -212,7 +212,7 @@ This puts a demo on a free PythonAnywhere account, filled by `seed-demo`. It nee
 Notes:
 
 - Free web apps must be renewed every month: log in and click "Run until 1 month from today" in the Web tab, or the site is switched off. PythonAnywhere emails a week before.
-- The demo logins are public, so anyone can change the demo data. To reset it, run `cd ~/ballykeel-price-checker && BALLYKEEL_DATABASE=~/ballykeel-data/ballykeel.sqlite ~/.virtualenvs/ballykeel/bin/flask --app ballykeel seed-demo --yes`. Use the same `BALLYKEEL_DATABASE` as the WSGI file.
+- The demo logins are public, so anyone can change the demo data. To reset it, run `cd ~/ballykeel-price-checker && BALLYKEEL_SECRET_KEY="$(cat ~/.ballykeel_secret)" BALLYKEEL_DATABASE=~/ballykeel-data/ballykeel.sqlite ~/.virtualenvs/ballykeel/bin/flask --app ballykeel seed-demo --yes`. Use the same `BALLYKEEL_DATABASE` as the WSGI file.
 - To update the site, run `git pull` in `~/ballykeel-price-checker`, re-run `bash deploy/pythonanywhere_setup.sh` (it installs new requirements and recopies the WSGI file), then click Reload. Run `seed-demo --yes` again if the update changes the database layout.
 - The secret key lives in `~/.ballykeel_secret`. Keep it private.
 

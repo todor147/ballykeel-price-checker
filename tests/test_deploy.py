@@ -2,6 +2,7 @@ import os
 import runpy
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -31,6 +32,8 @@ def fake_home(tmp_path, monkeypatch):
     for name in ENV_NAMES:
         monkeypatch.setenv(name, "placeholder")
         monkeypatch.delenv(name)
+    # The wsgi file inserts the project folder into sys.path; put the list back afterwards.
+    monkeypatch.setattr(sys, "path", list(sys.path))
     (tmp_path / "ballykeel-data").mkdir()
     return tmp_path
 
@@ -51,7 +54,7 @@ def test_wsgi_file_without_secret_names_the_file(fake_home):
         runpy.run_path(str(WSGI))
 
 
-@pytest.mark.parametrize("content", ["", "\n", "tooshort"])
+@pytest.mark.parametrize("content", ["", "\n", "tooshort", "a" * 31, "  " + "a" * 31 + "  \n"])
 def test_wsgi_file_rejects_an_empty_or_short_secret(fake_home, content):
     (fake_home / ".ballykeel_secret").write_text(content, encoding="utf-8")
     with pytest.raises(RuntimeError, match="empty or too short"):
@@ -89,7 +92,7 @@ esac
 # script's database probe runs against real sqlite files.
 VENV_PYTHON_STUB = """#!/bin/sh
 case "$1" in
--m) exit 0 ;;
+-m) echo "$@" >> "$STUB_DIR/pip_calls"; exit 0 ;;
 -c)
     case "$2" in
     *version_info*) [ -n "$STUB_VENV_VERSION" ] && { echo "$STUB_VENV_VERSION"; exit 0; } ;;
@@ -100,6 +103,7 @@ exec "$REAL_PYTHON" "$@"
 
 FLASK_STUB = """#!/bin/sh
 echo "$BALLYKEEL_DATABASE" >> "$STUB_DIR/seed_calls"
+echo "$BALLYKEEL_SECRET_KEY" >> "$STUB_DIR/seed_keys"
 if [ -n "$STUB_SEED_FAIL" ]; then
     : > "$BALLYKEEL_DATABASE"
     exit 1
@@ -113,6 +117,12 @@ con.execute('INSERT INTO users DEFAULT VALUES')
 con.commit()
 " "$BALLYKEEL_DATABASE"
 """
+
+
+@pytest.mark.parametrize("content", ["a" * 32, "  " + "a" * 32 + "\n"])
+def test_wsgi_file_accepts_a_32_character_secret(fake_home, content):
+    (fake_home / ".ballykeel_secret").write_text(content, encoding="utf-8")
+    assert runpy.run_path(str(WSGI))["application"].config["SECRET_KEY"] == "a" * 32
 
 
 def _bash_path(path):
@@ -146,12 +156,19 @@ def setup_env(tmp_path):
         if name in os.environ:
             env[name] = os.environ[name]
 
-    def run(*args, **extra):
-        return subprocess.run(
-            ["bash", SETUP.as_posix(), *args], capture_output=True, text=True, env={**env, **extra}
-        )
+    # The script insists on living in ~/ballykeel-price-checker, so give the fake home a copy.
+    project = home / "ballykeel-price-checker"
+    shutil.copytree(DEPLOY, project / "deploy", ignore=shutil.ignore_patterns("__pycache__"))
+    (project / "requirements.txt").write_text("flask\n")
+    script = _bash_path(project / "deploy" / "pythonanywhere_setup.sh")
 
-    run.home, run.stubs, run.wsgi_dir = home, stubs, wsgi_dir
+    def run(*args, **extra):
+        return subprocess.run(["bash", script, *args], capture_output=True, text=True, env={**env, **extra})
+
+    def run_repo_copy():
+        return subprocess.run(["bash", SETUP.as_posix()], capture_output=True, text=True, env=env)
+
+    run.home, run.stubs, run.wsgi_dir, run.project, run.run_repo_copy = home, stubs, wsgi_dir, project, run_repo_copy
     return run
 
 
@@ -298,3 +315,93 @@ def test_setup_script_installs_the_wsgi_file_and_checks_the_version(setup_env):
     old = run("python3.13", STUB_VERSION="3.10")
     assert old.returncode != 0
     assert "3.11 or newer" in old.stderr
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_refuses_to_run_outside_the_expected_folder(setup_env):
+    result = setup_env.run_repo_copy()  # the real checkout is not under the fake home
+    assert result.returncode != 0
+    assert "ballykeel-price-checker" in result.stderr
+    assert not (setup_env.home / ".ballykeel_secret").exists()
+    assert not (setup_env.stubs / "seed_calls").exists()
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_passes_the_real_key_to_seed_demo_without_printing_it(setup_env):
+    result = setup_env()
+    assert result.returncode == 0, result.stderr
+    secret = (setup_env.home / ".ballykeel_secret").read_text().strip()
+    assert (setup_env.stubs / "seed_keys").read_text().strip() == secret
+    assert secret not in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_pip_never_uses_the_cache(setup_env):
+    assert setup_env().returncode == 0
+    calls = (setup_env.stubs / "pip_calls").read_text().splitlines()
+    assert len(calls) == 2
+    assert all("--no-cache-dir" in call for call in calls)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_refuses_a_secret_path_that_is_a_folder(setup_env):
+    (setup_env.home / ".ballykeel_secret").mkdir()
+    result = setup_env()
+    assert result.returncode != 0
+    assert "is a folder" in result.stderr
+    assert not (setup_env.stubs / "seed_calls").exists()
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@pytest.mark.parametrize("content,kept", [("a" * 31, False), ("a" * 32, True),
+                                          ("  " + "a" * 31 + "  \n", False), ("  " + "a" * 32 + "\n", True)])
+def test_setup_script_uses_the_same_length_rule_as_the_wsgi_file(setup_env, content, kept):
+    secret_file = setup_env.home / ".ballykeel_secret"
+    secret_file.write_text(content)
+    assert setup_env().returncode == 0
+    assert (secret_file.read_text() == content) is kept
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows files have no POSIX permission bits")
+def test_setup_script_tightens_the_secret_file_mode(setup_env):
+    secret_file = setup_env.home / ".ballykeel_secret"
+    secret_file.write_text("a" * 40 + "\n")
+    secret_file.chmod(0o644)
+    assert setup_env().returncode == 0
+    assert secret_file.read_text() == "a" * 40 + "\n"
+    assert secret_file.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_leaves_every_wsgi_file_alone_when_there_are_two(setup_env):
+    first = setup_env.wsgi_dir / "one_pythonanywhere_com_wsgi.py"
+    second = setup_env.wsgi_dir / "two_pythonanywhere_com_wsgi.py"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    result = setup_env()
+    assert result.returncode == 0, result.stderr
+    assert (first.read_bytes(), second.read_bytes()) == (b"first", b"second")
+    assert "No single WSGI file" in result.stdout
+    assert "re-run" in result.stdout
+
+
+def _hot_journal(db_path):
+    """A rollback journal that SQLite would replay on a read-write open, overwriting page 1."""
+    page_size = 4096
+    page = bytes(page_size)
+    checksum = sum(page[i] for i in range(page_size - 200, 0, -200)) & 0xFFFFFFFF
+    header = b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7" + struct.pack(">IIIII", 1, 0, 1, 512, page_size)
+    journal = header.ljust(512, b"\0") + struct.pack(">I", 1) + page + struct.pack(">I", checksum)
+    Path(str(db_path) + "-journal").write_bytes(journal)
+    return journal
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+def test_setup_script_probe_opens_the_database_read_only(setup_env):
+    path = _make_db(setup_env)
+    journal = _hot_journal(path)
+    db_before = path.read_bytes()
+    setup_env()  # read-only access refuses to replay the journal, so it may stop; either way nothing is written
+    assert path.read_bytes() == db_before
+    assert Path(str(path) + "-journal").read_bytes() == journal
