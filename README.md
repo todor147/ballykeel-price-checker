@@ -63,7 +63,7 @@ Start the app, then open http://127.0.0.1:5000/ in a browser:
 flask --app ballykeel run --debug
 ```
 
-Run the tests (546 tests; three POSIX-only tests are skipped on Windows, and the setup-script tests are skipped when bash is not on the PATH, for example without Git Bash) and the linter:
+Run the tests (547 tests; three POSIX-only tests are skipped on Windows, and the setup-script tests are skipped when bash is not on the PATH, for example without Git Bash) and the linter:
 
 ```powershell
 python -m pytest

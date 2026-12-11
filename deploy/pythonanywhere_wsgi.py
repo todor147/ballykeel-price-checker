@@ -3,8 +3,8 @@
 Copy this file over /var/www/<username>_pythonanywhere_com_wsgi.py (the setup script does it).
 It reads the secret key from ~/.ballykeel_secret and sets the production defaults.
 """
+import importlib.util
 import os
-import runpy
 import sys
 
 HOME = os.path.expanduser("~")
@@ -20,7 +20,12 @@ if not os.path.exists(SECRET_FILE):
         f"python3 -c \"import secrets; print(secrets.token_hex(32))\" > {SECRET_FILE} && chmod 600 {SECRET_FILE}"
     )
 # Load the rule by file path, so no other package called "deploy" on sys.path can shadow it.
-check_secret_file = runpy.run_path(os.path.join(PROJECT, "deploy", "secret_rule.py"))["check_secret_file"]
+_spec = importlib.util.spec_from_file_location(
+    "ballykeel_secret_rule", os.path.join(PROJECT, "deploy", "secret_rule.py")
+)
+_rule = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_rule)
+check_secret_file = _rule.check_secret_file
 
 outcome, detail = check_secret_file(SECRET_FILE)  # detail is the key only when outcome is "ok"
 if outcome == "unreadable":

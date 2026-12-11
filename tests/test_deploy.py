@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import runpy
 import shutil
@@ -35,6 +36,9 @@ def fake_home(tmp_path, monkeypatch):
         monkeypatch.delenv(name)
     # The wsgi file inserts the project folder into sys.path; put the list back afterwards.
     monkeypatch.setattr(sys, "path", list(sys.path))
+    # Start every WSGI test with no cached "deploy" package, so a shadowing package is really tried.
+    for name in ("deploy", "deploy.secret_rule"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
     # The wsgi file loads the rule from ~/ballykeel-price-checker/deploy, so give the fake home that copy.
     (tmp_path / "ballykeel-price-checker" / "deploy").mkdir(parents=True)
     shutil.copy(SECRET_RULE, tmp_path / "ballykeel-price-checker" / "deploy" / "secret_rule.py")
@@ -91,6 +95,15 @@ def test_wsgi_file_reports_an_unreadable_secret_in_process(fake_home):
     (fake_home / ".ballykeel_secret").mkdir()  # exists but cannot be read as a file, on any platform
     with pytest.raises(RuntimeError, match="Could not read the secret key file"):
         runpy.run_path(str(WSGI))
+
+
+def test_wsgi_file_loads_with_an_empty_sys_argv(fake_home, monkeypatch):
+    (fake_home / ".ballykeel_secret").write_text("a" * 40)
+    monkeypatch.setattr(sys, "argv", [])
+    spec = importlib.util.spec_from_file_location("wsgi_under_test", WSGI)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)  # runpy would raise IndexError here
+    assert module.application.config["SECRET_KEY"] == "a" * 40
 
 
 def test_wsgi_file_is_not_fooled_by_another_deploy_package(fake_home, monkeypatch):
