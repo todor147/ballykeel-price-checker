@@ -34,7 +34,10 @@ def fake_home(tmp_path, monkeypatch):
         monkeypatch.setenv(name, "placeholder")
         monkeypatch.delenv(name)
     # The wsgi file inserts the project folder into sys.path; put the list back afterwards.
-    monkeypatch.setattr(sys, "path", [str(DEPLOY.parent), *sys.path])
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    # The wsgi file loads the rule from ~/ballykeel-price-checker/deploy, so give the fake home that copy.
+    (tmp_path / "ballykeel-price-checker" / "deploy").mkdir(parents=True)
+    shutil.copy(SECRET_RULE, tmp_path / "ballykeel-price-checker" / "deploy" / "secret_rule.py")
     (tmp_path / "ballykeel-data").mkdir()
     return tmp_path
 
@@ -84,11 +87,21 @@ def test_wsgi_file_rejects_an_invalid_secret(fake_home, content):
         runpy.run_path(str(WSGI))
 
 
-def test_wsgi_file_reports_an_unreadable_secret_in_process(fake_home, monkeypatch):
-    (fake_home / ".ballykeel_secret").write_text("a" * 40)
-    monkeypatch.setattr("deploy.secret_rule.check_secret_file", lambda path: ("unreadable", "access denied"))
-    with pytest.raises(RuntimeError, match="Could not read.*access denied"):
+def test_wsgi_file_reports_an_unreadable_secret_in_process(fake_home):
+    (fake_home / ".ballykeel_secret").mkdir()  # exists but cannot be read as a file, on any platform
+    with pytest.raises(RuntimeError, match="Could not read the secret key file"):
         runpy.run_path(str(WSGI))
+
+
+def test_wsgi_file_is_not_fooled_by_another_deploy_package(fake_home, monkeypatch):
+    shadow = fake_home / "shadow"
+    (shadow / "deploy").mkdir(parents=True)
+    (shadow / "deploy" / "__init__.py").write_text("")
+    (shadow / "deploy" / "secret_rule.py").write_text("def check_secret_file(path):\n    return 'ok', 'shadow-key'\n")
+    monkeypatch.syspath_prepend(str(shadow))
+    (fake_home / ".ballykeel_secret").write_text("real" * 10)
+    key = runpy.run_path(str(WSGI))["application"].config["SECRET_KEY"]
+    assert key == "real" * 10
 
 
 def test_wsgi_file_does_not_add_the_project_folder_twice(fake_home, monkeypatch):
@@ -417,6 +430,16 @@ def test_setup_script_replaces_an_invalid_secret(setup_env, content):
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
 @pytest.mark.parametrize("content", GOOD_SECRETS.values(), ids=GOOD_SECRETS.keys())
+def test_setup_script_seeds_with_the_exact_key_the_app_will_use(setup_env, content):
+    (setup_env.home / ".ballykeel_secret").write_bytes(content)
+    result = setup_env()
+    assert result.returncode == 0, result.stderr
+    seen = (setup_env.stubs / "seed_keys").read_bytes().rstrip(b"\n")
+    assert seen == content.decode("utf-8-sig").strip().encode("utf-8")
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@pytest.mark.parametrize("content", GOOD_SECRETS.values(), ids=GOOD_SECRETS.keys())
 def test_setup_script_keeps_a_valid_secret(setup_env, content):
     secret_file = setup_env.home / ".ballykeel_secret"
     secret_file.write_bytes(content)
@@ -438,7 +461,7 @@ def test_setup_script_stops_on_an_unreadable_secret(setup_env):
     finally:
         secret_file.chmod(0o600)
     assert result.returncode != 0
-    assert "left alone" in result.stderr
+    assert "Could not check" in result.stderr and "left alone" in result.stderr
     assert secret_file.read_text() == "a" * 40
     assert not (setup_env.stubs / "seed_calls").exists()
 
@@ -505,6 +528,27 @@ def test_secret_rule_exits_0_for_a_good_key_and_prints_nothing(monkeypatch, tmp_
     assert captured.out == "" and "a" * 40 not in captured.err
 
 
+@pytest.mark.parametrize("content", GOOD_SECRETS.values(), ids=GOOD_SECRETS.keys())
+def test_secret_rule_prints_the_normalised_key_only_when_asked(monkeypatch, tmp_path, capfd, content):
+    secret = tmp_path / "secret"
+    secret.write_bytes(content)
+    monkeypatch.setattr(sys, "argv", ["secret_rule.py", str(secret), "--print-key"])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_path(str(SECRET_RULE), run_name="__main__")
+    assert exit_info.value.code == 0
+    assert capfd.readouterr().out.encode("utf-8") == content.decode("utf-8-sig").strip().encode("utf-8") + b"\n"
+
+
+def test_secret_rule_never_prints_a_bad_key_even_when_asked(monkeypatch, tmp_path, capsys):
+    secret = tmp_path / "secret"
+    secret.write_bytes(b"a b" * 20)
+    monkeypatch.setattr(sys, "argv", ["secret_rule.py", str(secret), "--print-key"])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_path(str(SECRET_RULE), run_name="__main__")
+    assert exit_info.value.code == 3
+    assert capsys.readouterr().out == ""
+
+
 def test_secret_rule_exits_3_for_an_invalid_key(monkeypatch, tmp_path, capsys):
     secret = tmp_path / "secret"
     secret.write_bytes(b"\0" * 40)
@@ -519,3 +563,20 @@ def test_secret_rule_exits_2_when_the_file_cannot_be_read(monkeypatch, tmp_path,
 
 def test_secret_rule_exits_2_for_a_missing_file(monkeypatch, tmp_path):
     assert _run_rule_main(monkeypatch, tmp_path / "missing") == 2
+
+
+@pytest.mark.parametrize("content", BAD_SECRETS.values(), ids=BAD_SECRETS.keys())
+def test_secret_rule_function_rejects_every_bad_secret(tmp_path, content):
+    secret = tmp_path / "secret"
+    secret.write_bytes(content)
+    outcome, detail = runpy.run_path(str(SECRET_RULE))["check_secret_file"](secret)
+    assert outcome == "invalid"
+    assert detail.startswith("it ")
+
+
+@pytest.mark.parametrize("content", GOOD_SECRETS.values(), ids=GOOD_SECRETS.keys())
+def test_secret_rule_function_accepts_every_good_secret(tmp_path, content):
+    secret = tmp_path / "secret"
+    secret.write_bytes(content)
+    outcome, key = runpy.run_path(str(SECRET_RULE))["check_secret_file"](secret)
+    assert (outcome, key) == ("ok", content.decode("utf-8-sig").strip())

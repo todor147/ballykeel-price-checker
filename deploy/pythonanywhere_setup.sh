@@ -78,7 +78,7 @@ if [ -e "$SECRET_FILE" ]; then
         0) SECRET_MESSAGE="" ;;
         3) SECRET_MESSAGE="Replaced an invalid $SECRET_FILE with a new key" ;;
         *)
-            echo "Could not read $SECRET_FILE, so it was left alone. Fix its permissions or remove it, then re-run." >&2
+            echo "Could not check $SECRET_FILE, so it was left alone. Fix its permissions or remove it, then re-run." >&2
             exit 1
             ;;
     esac
@@ -112,10 +112,10 @@ except sqlite3.Error as exc:
 print("seed" if count == 0 else "skip")
 ' "$DB_FILE")" || exit 1
 if [ "$SEED_STATE" = "seed" ]; then
-    # The key goes to this one command only, so the app does not warn about a random key. The
-    # file passed the check above, and a failing cat here stops the script (set -e) instead of
-    # passing an empty key on.
-    SEED_KEY="$(cat "$SECRET_FILE")"
+    # The key goes to this one command only, so the app does not warn about a random key. It is
+    # the exact key the WSGI file will use (stripped, BOM dropped), taken from the same rule, and a
+    # failing check here stops the script (set -e) instead of passing an empty key on.
+    SEED_KEY="$("$VENV/bin/python" "$PROJECT/deploy/secret_rule.py" "$SECRET_FILE" --print-key)"
     (cd "$PROJECT" && BALLYKEEL_SECRET_KEY="$SEED_KEY" BALLYKEEL_DATABASE="$DB_FILE" \
         "$VENV/bin/flask" --app ballykeel seed-demo --yes)
 else

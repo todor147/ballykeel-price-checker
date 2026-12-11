@@ -32,8 +32,13 @@ def check_secret_file(path):
 
 
 if __name__ == "__main__":
-    # Exit 0 if fine, 3 if invalid (replace it), 2 if it could not be read (stop). Never prints the key.
+    # Usage: secret_rule.py FILE [--print-key]
+    # Exit 0 if fine, 3 if invalid (replace it), 2 if it could not be read (stop).
+    # The key is printed to stdout only for a good file and only with --print-key.
     outcome, message = check_secret_file(sys.argv[1])
     if outcome != "ok":
         print(f"{sys.argv[1]}: {message}", file=sys.stderr)
+    elif "--print-key" in sys.argv[2:]:
+        sys.stdout.buffer.write(message.encode("utf-8") + b"\n")
+        sys.stdout.flush()
     sys.exit({"ok": 0, "invalid": 3, "unreadable": 2}[outcome])

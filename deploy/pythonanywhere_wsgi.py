@@ -4,6 +4,7 @@ Copy this file over /var/www/<username>_pythonanywhere_com_wsgi.py (the setup sc
 It reads the secret key from ~/.ballykeel_secret and sets the production defaults.
 """
 import os
+import runpy
 import sys
 
 HOME = os.path.expanduser("~")
@@ -18,16 +19,18 @@ if not os.path.exists(SECRET_FILE):
         f"Secret key file {SECRET_FILE} is missing. Create it with: "
         f"python3 -c \"import secrets; print(secrets.token_hex(32))\" > {SECRET_FILE} && chmod 600 {SECRET_FILE}"
     )
-from deploy.secret_rule import check_secret_file  # noqa: E402
+# Load the rule by file path, so no other package called "deploy" on sys.path can shadow it.
+check_secret_file = runpy.run_path(os.path.join(PROJECT, "deploy", "secret_rule.py"))["check_secret_file"]
 
-outcome, secret = check_secret_file(SECRET_FILE)
+outcome, detail = check_secret_file(SECRET_FILE)  # detail is the key only when outcome is "ok"
 if outcome == "unreadable":
-    raise RuntimeError(f"Could not read the secret key file {SECRET_FILE}: {secret}")
+    raise RuntimeError(f"Could not read the secret key file {SECRET_FILE}: {detail}")
 if outcome == "invalid":
     raise RuntimeError(
-        f"Secret key file {SECRET_FILE} is invalid: {secret}. "
+        f"Secret key file {SECRET_FILE} is invalid: {detail}. "
         "Delete it and re-run deploy/pythonanywhere_setup.sh to create a new one."
     )
+secret = detail
 os.environ["BALLYKEEL_SECRET_KEY"] = secret
 
 os.environ.setdefault("BALLYKEEL_DATABASE", os.path.join(HOME, "ballykeel-data", "ballykeel.sqlite"))
