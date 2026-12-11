@@ -88,7 +88,7 @@ def index():
 def login():
     if g.user is not None:
         return redirect(home_url(g.user))
-    if request.method == "GET":
+    if request.method != "POST":
         return render_template("login.html", email="")
 
     email = request.form.get("email", "").strip().lower()

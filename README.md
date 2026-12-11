@@ -63,7 +63,7 @@ Start the app, then open http://127.0.0.1:5000/ in a browser:
 flask --app ballykeel run --debug
 ```
 
-Run the tests (456 pass) and the linter:
+Run the tests (476 pass) and the linter:
 
 ```powershell
 python -m pytest

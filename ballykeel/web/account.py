@@ -21,7 +21,7 @@ def _form(errors=(), status=200):
 @bp.route("/password", methods=["GET", "POST"])
 def change_password():
     # One endpoint for both methods: the must-change gate allows exactly "account.change_password".
-    if request.method == "GET":
+    if request.method != "POST":
         return _form()
     db = get_db()
     current = request.form.get("current_password", "")

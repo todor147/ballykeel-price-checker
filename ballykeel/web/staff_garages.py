@@ -87,7 +87,7 @@ def _new_page(values, errors=(), status=200):
 
 @bp.route("/new", methods=["GET", "POST"])
 def garage_new():
-    if request.method == "GET":
+    if request.method != "POST":
         return _new_page({})
     values, errors = clean_garage_fields(request.form, new_account=True)
     if errors:
