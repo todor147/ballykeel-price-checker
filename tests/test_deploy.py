@@ -13,6 +13,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 DEPLOY = Path(__file__).resolve().parent.parent / "deploy"
 WSGI = DEPLOY / "pythonanywhere_wsgi.py"
+SECRET_RULE = DEPLOY / "secret_rule.py"
 SETUP = DEPLOY / "pythonanywhere_setup.sh"
 ENV_NAMES = (
     "BALLYKEEL_SECRET_KEY",
@@ -59,6 +60,7 @@ BAD_SECRETS = {
     "newline": b"\n",
     "short": b"tooshort",
     "31 chars": b"a" * 31,
+    "bom + 31 chars": b"\xef\xbb\xbf" + b"a" * 31,
     "31 chars padded": b"  " + b"a" * 31 + b"  \n",
     "nul bytes": b"\0" * 40,
     "nul inside": b"a" * 20 + b"\0" + b"a" * 20,
@@ -67,7 +69,12 @@ BAD_SECRETS = {
     "inner newline": b"a" * 20 + b"\n" + b"a" * 20,
     "control char": b"a" * 20 + b"\x07" + b"a" * 20,
 }
-GOOD_SECRETS = {"32 chars": b"a" * 32, "padded": b"  " + b"a" * 32 + b"\n", "non-ascii": "\u00e9".encode() * 40}
+GOOD_SECRETS = {
+    "32 chars": b"a" * 32,
+    "bom + 32 chars": b"\xef\xbb\xbf" + b"a" * 32,
+    "padded": b"  " + b"a" * 32 + b"\n",
+    "non-ascii": "\u00e9".encode() * 40,
+}
 
 
 @pytest.mark.parametrize("content", BAD_SECRETS.values(), ids=BAD_SECRETS.keys())
@@ -75,6 +82,21 @@ def test_wsgi_file_rejects_an_invalid_secret(fake_home, content):
     (fake_home / ".ballykeel_secret").write_bytes(content)
     with pytest.raises(RuntimeError, match="is invalid"):
         runpy.run_path(str(WSGI))
+
+
+def test_wsgi_file_reports_an_unreadable_secret_in_process(fake_home, monkeypatch):
+    (fake_home / ".ballykeel_secret").write_text("a" * 40)
+    monkeypatch.setattr("deploy.secret_rule.check_secret_file", lambda path: ("unreadable", "access denied"))
+    with pytest.raises(RuntimeError, match="Could not read.*access denied"):
+        runpy.run_path(str(WSGI))
+
+
+def test_wsgi_file_does_not_add_the_project_folder_twice(fake_home, monkeypatch):
+    project = str(fake_home / "ballykeel-price-checker")
+    monkeypatch.syspath_prepend(project)
+    (fake_home / ".ballykeel_secret").write_text("a" * 40)
+    runpy.run_path(str(WSGI))
+    assert sys.path.count(project) == 1
 
 
 @pytest.mark.skipif(sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
@@ -149,7 +171,7 @@ con.commit()
 def test_wsgi_file_accepts_a_valid_secret(fake_home, content):
     (fake_home / ".ballykeel_secret").write_bytes(content)
     key = runpy.run_path(str(WSGI))["application"].config["SECRET_KEY"]
-    assert key == content.decode("utf-8").strip()
+    assert key == content.decode("utf-8-sig").strip()
 
 
 def _bash_path(path):
@@ -464,3 +486,36 @@ def test_setup_script_probe_opens_the_database_read_only(setup_env):
     setup_env()  # read-only access refuses to replay the journal, so it may stop; either way nothing is written
     assert path.read_bytes() == db_before
     assert Path(str(path) + "-journal").read_bytes() == journal
+
+
+# ---------- deploy/secret_rule.py, run in-process so coverage sees it on every platform ----------
+
+def _run_rule_main(monkeypatch, path):
+    monkeypatch.setattr(sys, "argv", ["secret_rule.py", str(path)])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_path(str(SECRET_RULE), run_name="__main__")
+    return exit_info.value.code
+
+
+def test_secret_rule_exits_0_for_a_good_key_and_prints_nothing(monkeypatch, tmp_path, capsys):
+    secret = tmp_path / "secret"
+    secret.write_bytes(b"a" * 40)
+    assert _run_rule_main(monkeypatch, secret) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "" and "a" * 40 not in captured.err
+
+
+def test_secret_rule_exits_3_for_an_invalid_key(monkeypatch, tmp_path, capsys):
+    secret = tmp_path / "secret"
+    secret.write_bytes(b"\0" * 40)
+    assert _run_rule_main(monkeypatch, secret) == 3
+    assert "control characters" in capsys.readouterr().err
+
+
+def test_secret_rule_exits_2_when_the_file_cannot_be_read(monkeypatch, tmp_path, capsys):
+    assert _run_rule_main(monkeypatch, tmp_path) == 2  # a folder cannot be read as a file
+    assert str(tmp_path) in capsys.readouterr().err
+
+
+def test_secret_rule_exits_2_for_a_missing_file(monkeypatch, tmp_path):
+    assert _run_rule_main(monkeypatch, tmp_path / "missing") == 2

@@ -3,8 +3,9 @@
 The WSGI file imports check_secret_file and the setup script runs this file, so both
 accept and reject exactly the same files.
 
-Rule: read the bytes, decode as UTF-8, strip whitespace at both ends, then require at
-least 32 characters and no whitespace or control characters (NUL included) inside.
+Rule: read the bytes, decode as UTF-8 (a leading byte-order mark is dropped), strip whitespace
+at both ends, then require at least 32 characters and no whitespace or control characters
+(NUL included) inside.
 """
 import sys
 import unicodedata
@@ -20,7 +21,7 @@ def check_secret_file(path):
     except OSError as exc:
         return "unreadable", str(exc)
     try:
-        key = data.decode("utf-8").strip()
+        key = data.decode("utf-8-sig").strip()  # utf-8-sig drops a leading BOM (Notepad adds one)
     except UnicodeDecodeError:
         return "invalid", "it is not valid UTF-8 text"
     if len(key) < MIN_LENGTH:

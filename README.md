@@ -63,14 +63,14 @@ Start the app, then open http://127.0.0.1:5000/ in a browser:
 flask --app ballykeel run --debug
 ```
 
-Run the tests (510 tests; three Linux-only tests are skipped on Windows) and the linter:
+Run the tests (520 tests; three POSIX-only tests are skipped on Windows) and the linter:
 
 ```powershell
 python -m pytest
 ruff check .
 ```
 
-For a coverage report: `python -m pytest --cov=ballykeel --cov-branch --cov-report=term-missing`.
+For a coverage report: `python -m pytest --cov=ballykeel --cov=deploy --cov-branch --cov-report=term-missing`.
 
 ### Optional environment variables
 
