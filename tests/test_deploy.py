@@ -25,6 +25,29 @@ ENV_NAMES = (
 )
 
 
+def _find_bash():
+    """The bash that runs the setup script, or None if there isn't one.
+
+    On Windows a plain "bash" can be the WSL launcher in System32, which fails when no Linux
+    is installed and uses /mnt/c rather than the /c/ paths these tests build. Use the bash
+    from Git for Windows instead.
+    """
+    if sys.platform != "win32":
+        return shutil.which("bash")
+    git = shutil.which("git")
+    if git is None:
+        return None
+    for folder in Path(git).resolve().parents:
+        candidate = folder / "usr" / "bin" / "bash.exe"
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+BASH = _find_bash()
+needs_bash = pytest.mark.skipif(BASH is None, reason="needs bash (on Windows, the one from Git for Windows)")
+
+
 @pytest.fixture
 def fake_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -135,9 +158,9 @@ def test_wsgi_file_reports_an_unreadable_secret(fake_home):
         runpy.run_path(str(WSGI))
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_has_valid_bash_syntax():
-    result = subprocess.run(["bash", "-n", SETUP.as_posix()], capture_output=True, text=True)
+    result = subprocess.run([BASH, "-n", SETUP.as_posix()], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
 
@@ -238,16 +261,16 @@ def setup_env(tmp_path):
     script = _bash_path(project / "deploy" / "pythonanywhere_setup.sh")
 
     def run(*args, **extra):
-        return subprocess.run(["bash", script, *args], capture_output=True, text=True, env={**env, **extra})
+        return subprocess.run([BASH, script, *args], capture_output=True, text=True, env={**env, **extra})
 
     def run_repo_copy():
-        return subprocess.run(["bash", SETUP.as_posix()], capture_output=True, text=True, env=env)
+        return subprocess.run([BASH, SETUP.as_posix()], capture_output=True, text=True, env=env)
 
     run.home, run.stubs, run.wsgi_dir, run.project, run.run_repo_copy = home, stubs, wsgi_dir, project, run_repo_copy
     return run
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_is_safe_to_rerun(setup_env):
     run, home = setup_env, setup_env.home
     first = run()
@@ -280,7 +303,7 @@ def test_setup_script_is_safe_to_rerun(setup_env):
     assert len((home / ".ballykeel_secret").read_text().strip()) == 64
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_cleans_up_when_the_secret_cannot_be_made(setup_env):
     result = setup_env(STUB_SECRET_FAIL="1")
     assert result.returncode != 0
@@ -288,7 +311,7 @@ def test_setup_script_cleans_up_when_the_secret_cannot_be_made(setup_env):
     assert not list(setup_env.home.glob(".ballykeel_secret.*"))
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_rejects_an_old_virtualenv(setup_env):
     assert setup_env().returncode == 0
     result = setup_env(STUB_VENV_VERSION="3.9")
@@ -317,7 +340,7 @@ def _seed_calls(setup_env):
     return calls.read_text().split() if calls.exists() else []
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_never_seeds_a_locked_database(setup_env):
     path = _make_db(setup_env)
     holder = sqlite3.connect(path, isolation_level=None)
@@ -338,7 +361,7 @@ def test_setup_script_never_seeds_a_locked_database(setup_env):
     assert marker == ("keep me",)
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_never_seeds_over_a_garbage_file(setup_env):
     folder = setup_env.home / "ballykeel-data"
     folder.mkdir()
@@ -349,21 +372,21 @@ def test_setup_script_never_seeds_over_a_garbage_file(setup_env):
     assert _seed_calls(setup_env) == []
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_seeds_when_there_is_no_users_table(setup_env):
     _make_db(setup_env, with_users_table=False)
     assert setup_env().returncode == 0
     assert len(_seed_calls(setup_env)) == 1
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_seeds_when_the_users_table_is_empty(setup_env):
     _make_db(setup_env, user_rows=0)
     assert setup_env().returncode == 0
     assert len(_seed_calls(setup_env)) == 1
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_leaves_a_database_with_users_alone(setup_env):
     _make_db(setup_env)
     result = setup_env()
@@ -371,7 +394,7 @@ def test_setup_script_leaves_a_database_with_users_alone(setup_env):
     assert _seed_calls(setup_env) == []
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_retries_a_failed_seed(setup_env):
     run = setup_env
     failed = run(STUB_SEED_FAIL="1")
@@ -382,7 +405,7 @@ def test_setup_script_retries_a_failed_seed(setup_env):
     assert len((run.stubs / "seed_calls").read_text().split()) == 2
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_installs_the_wsgi_file_and_checks_the_version(setup_env):
     run = setup_env
     (run.wsgi_dir / "someone_pythonanywhere_com_wsgi.py").write_text("old")
@@ -396,7 +419,7 @@ def test_setup_script_installs_the_wsgi_file_and_checks_the_version(setup_env):
     assert "3.11 or newer" in old.stderr
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_refuses_to_run_outside_the_expected_folder(setup_env):
     result = setup_env.run_repo_copy()  # the real checkout is not under the fake home
     assert result.returncode != 0
@@ -405,7 +428,7 @@ def test_setup_script_refuses_to_run_outside_the_expected_folder(setup_env):
     assert not (setup_env.stubs / "seed_calls").exists()
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_passes_the_real_key_to_seed_demo_without_printing_it(setup_env):
     result = setup_env()
     assert result.returncode == 0, result.stderr
@@ -414,7 +437,7 @@ def test_setup_script_passes_the_real_key_to_seed_demo_without_printing_it(setup
     assert secret not in result.stdout + result.stderr
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_pip_never_uses_the_cache(setup_env):
     assert setup_env().returncode == 0
     calls = (setup_env.stubs / "pip_calls").read_text().splitlines()
@@ -422,7 +445,7 @@ def test_setup_script_pip_never_uses_the_cache(setup_env):
     assert all("--no-cache-dir" in call for call in calls)
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_refuses_a_secret_path_that_is_a_folder(setup_env):
     (setup_env.home / ".ballykeel_secret").mkdir()
     result = setup_env()
@@ -431,7 +454,7 @@ def test_setup_script_refuses_a_secret_path_that_is_a_folder(setup_env):
     assert not (setup_env.stubs / "seed_calls").exists()
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 @pytest.mark.parametrize("content", BAD_SECRETS.values(), ids=BAD_SECRETS.keys())
 def test_setup_script_replaces_an_invalid_secret(setup_env, content):
     secret_file = setup_env.home / ".ballykeel_secret"
@@ -445,7 +468,7 @@ def test_setup_script_replaces_an_invalid_secret(setup_env, content):
     assert new_secret not in result.stdout + result.stderr
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 @pytest.mark.parametrize("content", GOOD_SECRETS.values(), ids=GOOD_SECRETS.keys())
 def test_setup_script_seeds_with_the_exact_key_the_app_will_use(setup_env, content):
     (setup_env.home / ".ballykeel_secret").write_bytes(content)
@@ -455,7 +478,7 @@ def test_setup_script_seeds_with_the_exact_key_the_app_will_use(setup_env, conte
     assert seen == content.decode("utf-8-sig").strip().encode("utf-8")
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 @pytest.mark.parametrize("content", GOOD_SECRETS.values(), ids=GOOD_SECRETS.keys())
 def test_setup_script_keeps_a_valid_secret(setup_env, content):
     secret_file = setup_env.home / ".ballykeel_secret"
@@ -466,7 +489,7 @@ def test_setup_script_keeps_a_valid_secret(setup_env, content):
     assert "Created" not in result.stdout and "Replaced" not in result.stdout
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 @pytest.mark.skipif(sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
                     reason="needs POSIX permissions and a non-root user")
 def test_setup_script_stops_on_an_unreadable_secret(setup_env):
@@ -483,7 +506,7 @@ def test_setup_script_stops_on_an_unreadable_secret(setup_env):
     assert not (setup_env.stubs / "seed_calls").exists()
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows files have no POSIX permission bits")
 def test_setup_script_tightens_the_secret_file_mode(setup_env):
     secret_file = setup_env.home / ".ballykeel_secret"
@@ -494,7 +517,7 @@ def test_setup_script_tightens_the_secret_file_mode(setup_env):
     assert secret_file.stat().st_mode & 0o777 == 0o600
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_leaves_every_wsgi_file_alone_when_there_are_two(setup_env):
     first = setup_env.wsgi_dir / "one_pythonanywhere_com_wsgi.py"
     second = setup_env.wsgi_dir / "two_pythonanywhere_com_wsgi.py"
@@ -518,7 +541,7 @@ def _hot_journal(db_path):
     return journal
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not available")
+@needs_bash
 def test_setup_script_probe_opens_the_database_read_only(setup_env):
     path = _make_db(setup_env)
     journal = _hot_journal(path)
