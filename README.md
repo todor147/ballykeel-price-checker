@@ -1,6 +1,8 @@
 # Ballykeel Price Checker
 
-A small web app for Ballykeel Motor Factors. Staff upload a parts list from a CSV file. Trade garages log in and see their own discounted price and the exact stock for each part. It is built with Python, Flask and SQLite, and it is ready to be hosted behind HTTPS.
+A small web app for Ballykeel Motor Factors. Staff upload a parts list from a CSV file. Trade garages log in and see their own discounted price and the exact stock for each part. It is built with Python, Flask and SQLite.
+
+Live demo: https://todor147.pythonanywhere.com (use the [test logins](#test-logins-demo-only) below). Other visitors use the same logins, so the demo data, or even these passwords, may have been changed.
 
 Built with Claude Code as an AI assistant. The planning, mistakes and decisions are recorded in [docs/BUILD_LOG.md](docs/BUILD_LOG.md).
 
@@ -13,15 +15,17 @@ Built with Claude Code as an AI assistant. The planning, mistakes and decisions 
 - Staff upload a CSV (`part_number,description,list_price,stock`), choose "merge" or "replace", and see a preview before anything changes. The preview has one confirm button per mode, and the mode with warnings has its own tick box.
 - Bad rows are skipped and reported with the line number and the reason. A wrong file (for example a customer list) is refused outright.
 - Big changes show warnings (many parts removed, large price jumps, many skipped rows). Staff must tick a box to go ahead.
-- Staff can put the catalogue back to how it was before any of the last 20 uploads. A restore page shows what will change first, and an upload history shows who did what and when.
+- Staff can put the catalogue back to how it was before any of the last 20 applied uploads, apart from the first import. A restore page shows what will change first, and an upload history shows who did what and when.
 - Staff have a Parts page that shows every level's price for a part.
 - Staff manage garage accounts: add a garage, edit its details, turn its login off or on, unlock it, or reset its password to a temporary one. Staff actions are recorded.
 - Logins lock for 15 minutes after 5 wrong passwords. Anyone can change their own password (12 to 128 characters). A reset password must be changed at the next login.
 - Staff can back up the database, restore a backup, and prune old saved catalogue copies from the command line.
 
-## Setup (Windows PowerShell)
+## Setup
 
 You need Python 3.11 or newer. Run everything from the project folder.
+
+Commands are shown for Windows PowerShell. On macOS or Linux, create the environment with `python3 -m venv .venv` and activate it with `source .venv/bin/activate`; the other commands are the same.
 
 Create a virtual environment:
 
@@ -83,33 +87,16 @@ For a coverage report: `python -m pytest --cov=ballykeel --cov=deploy --cov-bran
 | `BALLYKEEL_BACKUP_DIR` | Where `backup-db` writes, and where `restore-db` puts its safety copy. The default is `ballykeel-backups` in your home folder. |
 | `BALLYKEEL_SNAPSHOT_KEEP` | How many of the latest applied uploads keep a saved copy of the catalogue for restore. The default is 20, and it must be at least 1. |
 
-Example (a folder under your home folder, outside AppData and OneDrive):
+Example, with the database in a folder under your home folder:
 
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\ballykeel-data"
 $env:BALLYKEEL_DATABASE = "$HOME\ballykeel-data\ballykeel.sqlite"
 ```
-
-The database folder is not under `$env:LOCALAPPDATA` on purpose. With the Microsoft Store build of Python, a database in a folder that PowerShell created under `%LOCALAPPDATA%\ballykeel` failed with "unable to open database file" when this was tried. A folder under the system Temp folder was not affected. The cause was not investigated further, so the advice is to keep the database under your home folder.
-
-### OneDrive caveat
-
-If this folder is inside OneDrive, `.gitignore` does not stop OneDrive syncing `.venv` (thousands of files) or locking the SQLite file, which can cause "database is locked" errors. Either pause OneDrive sync while you work, or keep the venv and the database outside OneDrive and outside AppData:
-
-```powershell
-python -m venv $HOME\venvs\ballykeel
-```
-
-```powershell
-New-Item -ItemType Directory -Force "$HOME\ballykeel-data"
-$env:BALLYKEEL_DATABASE = "$HOME\ballykeel-data\ballykeel.sqlite"
-```
-
-Then activate with `& $HOME\venvs\ballykeel\Scripts\Activate.ps1`. During the build the venv was created inside the project folder in OneDrive without any problems, so this is a precaution.
 
 ## Test logins (demo only)
 
-These accounts are created by `seed-demo` and are published here on purpose. They are for local demos only. Never use them, or passwords like them, on anything real.
+These accounts are created by `seed-demo` and are published here on purpose. They work on the live demo (unless another visitor has changed them) and on a local copy. Never use them, or passwords like them, on anything real.
 
 | Role | Account | Level | Email | Password |
 |---|---|---|---|---|
@@ -131,8 +118,8 @@ These accounts are created by `seed-demo` and are published here on purpose. The
 7. On the Garages page, change O'Brien Motors to Gold. Log in as `obrien@garage.test` and check the prices dropped to the Gold level.
 8. On the Rates page, set Silver to 17. The Parts page now shows "Silver (17%)", and O'Brien's prices follow on the next click (if O'Brien is still Silver).
 9. On the Garages page, add a garage. The temporary password is shown once. Log in as that garage: you are sent to the change password page and can't go anywhere else until you choose a new password.
-10. Enter a wrong password for a garage 5 times. The login is paused for 15 minutes. On the garage's Manage page, press Unlock. Turn a login off while that garage is logged in: its next click goes to the login page.
-11. Use "Reset password" on a garage's Manage page (tick the box). The old session ends, and the temporary password leads to the change password page.
+10. Enter a wrong password 5 times for the garage you added in step 9. The login is paused for 15 minutes. On its Manage page, press Unlock. Turn its login off while it is logged in: its next click goes to the login page. Turn it back on afterwards.
+11. Use "Reset password" on the Manage page of the garage you added in step 9 (tick the box). The old session ends, and the temporary password leads to the change password page.
 12. Open the upload history. Older uploads that lost their saved copy say "Can't restore".
 13. Run `flask --app ballykeel backup-db`, delete the parts some way you like, then stop the app and run `flask --app ballykeel restore-db <the file> --yes`.
 14. Log out and press the browser back button. No price page is shown from cache.
@@ -155,34 +142,9 @@ flask --app ballykeel restore-db "$HOME\ballykeel-backups\ballykeel-20261210-020
 
 `prune-snapshots --keep N` removes the saved catalogue copies for all but the latest N applied uploads. The app does this by itself after every upload, so you only need it after lowering `BALLYKEEL_SNAPSHOT_KEEP`.
 
-To back up every night with Task Scheduler, set the environment variables for your user once (a scheduled task does not see variables set in a PowerShell window), then register a task. The example assumes the app is in `$HOME\ballykeel` and the venv is in `$HOME\venvs\ballykeel` (as in the OneDrive section above), and that backups go to the default folder. Add a `BALLYKEEL_BACKUP_DIR` line like the first one to use another folder. Adjust the paths to match your install:
+Backups only run when someone runs `backup-db`, so for real use it should be scheduled (for example with Task Scheduler) and the files copied off the machine.
 
-```powershell
-[Environment]::SetEnvironmentVariable("BALLYKEEL_DATABASE", "$HOME\ballykeel-data\ballykeel.sqlite", "User")
-$action = New-ScheduledTaskAction -Execute "$HOME\venvs\ballykeel\Scripts\python.exe" -Argument "-m flask --app ballykeel backup-db" -WorkingDirectory "$HOME\ballykeel"
-$trigger = New-ScheduledTaskTrigger -Daily -At 2am
-Register-ScheduledTask -TaskName "Ballykeel backup" -Action $action -Trigger $trigger
-```
-
-Copy the backup folder to another machine or a cloud drive as well. A backup on the same disk does not survive that disk failing.
-
-## HTTPS
-
-### Locally
-
-Flask's development server can make a temporary certificate if the optional `cryptography` package is installed (it is not in the requirements):
-
-```powershell
-pip install cryptography
-$env:BALLYKEEL_SECURE_COOKIES = "1"
-flask --app ballykeel run --cert=adhoc
-```
-
-Browse to https://127.0.0.1:5000 (not `localhost`). With `BALLYKEEL_SECURE_COOKIES=1`, open the app only over `https://`. On a real hostname over plain `http://` the browser drops the session cookie and every login attempt shows "Form expired". Chromium-based browsers make an exception for `127.0.0.1` and `localhost`, so the problem shows up on a real hostname; Firefox was not checked. The browser warns that the certificate is self-signed; accept it for local use. Use the IP address because `BALLYKEEL_SECURE_COOKIES=1` also turns on the `Strict-Transport-Security` header, and a browser that sees it for `localhost` would insist on HTTPS for `localhost` for a year.
-
-Over HTTPS, Flask-WTF also requires a same-origin `Referer` header on every form post. Browsers send one (the app sets `Referrer-Policy: same-origin`), but a privacy extension that strips `Referer` makes forms fail with "Form expired".
-
-### Deployment
+## Deployment
 
 The built-in `flask run` server is for development. A Windows-friendly production server, waitress, is in `requirements.txt`. Run it on the local machine and put a reverse proxy that handles TLS in front of it:
 
@@ -195,26 +157,11 @@ Set these before you start it:
 - `BALLYKEEL_SECRET_KEY`: a long random value, kept private and kept the same between restarts.
 - `BALLYKEEL_SECURE_COOKIES=1`: cookies only travel over HTTPS, and browsers are told to insist on HTTPS.
 - `BALLYKEEL_PROXY_FIX=1`: only when the app is reached through the proxy and nowhere else, because it trusts the forwarded headers. The proxy must set `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` itself and must replace any copies a client sends.
-- `BALLYKEEL_DATABASE` and `BALLYKEEL_BACKUP_DIR`: folders outside the project's web-facing files and outside OneDrive.
+- `BALLYKEEL_DATABASE` and `BALLYKEEL_BACKUP_DIR`: folders outside the project's web-facing files.
 
 Change the demo logins before real use, or start from `init-db` and add real garages from the Garages page. The app has not had an independent security review.
 
-#### PythonAnywhere (public demo)
-
-This puts a demo on a free PythonAnywhere account, filled by `seed-demo`. It needs Python 3.11 or newer.
-
-1. Sign up for a free Beginner account at pythonanywhere.com.
-2. In a Bash console, run `cd ~`, then `git clone https://github.com/<you>/ballykeel-price-checker.git`, then `bash ballykeel-price-checker/deploy/pythonanywhere_setup.sh`. The clone must be at `~/ballykeel-price-checker`; the script refuses to run from anywhere else. The script makes the virtualenv, installs the requirements, creates the secret key file, loads the demo data and prints the values for the next step.
-3. In the Web tab, choose Add a new web app, then Manual configuration, with the same Python version the script printed. Set the source code folder, the virtualenv and the static files mapping (`/static/` to `ballykeel/static` inside the project) to the printed values, and turn on Force HTTPS.
-4. Now that the web app exists, re-run `bash ~/ballykeel-price-checker/deploy/pythonanywhere_setup.sh`. It copies the WSGI file into place. Then click Reload.
-5. Open `https://<username>.pythonanywhere.com`.
-
-Notes:
-
-- Free web apps must be renewed every month: log in and click "Run until 1 month from today" in the Web tab, or the site is switched off. PythonAnywhere emails a week before.
-- The demo logins are public, so anyone can change the demo data. To reset it, run `cd ~/ballykeel-price-checker && BALLYKEEL_SECRET_KEY="$(cat ~/.ballykeel_secret)" BALLYKEEL_DATABASE=~/ballykeel-data/ballykeel.sqlite ~/.virtualenvs/ballykeel/bin/flask --app ballykeel seed-demo --yes`. Use the same `BALLYKEEL_DATABASE` as the WSGI file.
-- To update the site, run `git pull` in `~/ballykeel-price-checker`, re-run `bash deploy/pythonanywhere_setup.sh` (it installs new requirements and recopies the WSGI file), then click Reload. Run `seed-demo --yes` again if the update changes the database layout.
-- The secret key lives in `~/.ballykeel_secret`. Keep it private.
+The live demo runs on a free PythonAnywhere account over HTTPS. `deploy/pythonanywhere_setup.sh` sets it up (virtualenv, requirements, secret key file, demo data), and `deploy/pythonanywhere_wsgi.py` starts the app there with secure cookies on.
 
 ## Project layout
 
@@ -273,7 +220,7 @@ The decisions, with reasons, are in [docs/PLAN.md](docs/PLAN.md) (part 1 section
 
 ## Known limits
 
-- Hosting is not set up. The app is ready for HTTPS (secure cookies, HSTS, proxy headers), but you still need a real host, a certificate and a reverse proxy. The claim that one garage cannot see another's prices assumes HTTPS once the app is hosted.
+- The live demo is on a free PythonAnywhere account with shared demo logins. Real use needs proper hosting with HTTPS, scheduled backups and real accounts. The claim that one garage cannot see another's prices assumes HTTPS.
 - A restore can't be undone. The restore page says so, and the way back is to upload the files again.
 - Only the latest 20 applied uploads (or `BALLYKEEL_SNAPSHOT_KEEP`) can be restored. The seed import (upload 1) can't be restored at all, because that would empty the catalogue.
 - Backups run only when you run them or schedule them, and old backup files are never deleted for you.
@@ -281,6 +228,6 @@ The decisions, with reasons, are in [docs/PLAN.md](docs/PLAN.md) (part 1 section
 - There is no email reset. Staff reset a garage's password and pass on the temporary one. Only the one seeded staff login exists, and the app has no screen for staff accounts.
 - The lockout counts attempts per account, not per address. Anyone who knows an email can keep that account paused, and staff can unlock it. There is no limit by IP address.
 - Rate changes apply to every garage at once, from the next click.
-- Files over 2 MB get a "File too large" page (HTTP 413). A 3.25 MB upload showed that page in a real browser, and a test checks the handler.
+- Files over 2 MB get a "File too large" page (HTTP 413).
 - Each applied upload stores a full snapshot of the catalogue until it is pruned. That is fine for a few thousand parts.
 - Search is case-insensitive for plain ASCII only.
