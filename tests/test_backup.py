@@ -100,13 +100,13 @@ def test_b5_same_second_backup_is_refused_not_overwritten(app, tmp_path, monkeyp
     monkeypatch.setattr("ballykeel.timefmt.utc_now", lambda: fixed)
     folder = tmp_path / "bk"
     first = make_backup(app, folder)
-    digest = hashlib.sha256(open(first, "rb").read()).hexdigest()
+    digest = hashlib.sha256(Path(first).read_bytes()).hexdigest()
     assert first.endswith("ballykeel-20260301-093000Z.sqlite")
 
     result = app.test_cli_runner().invoke(args=["backup-db", "--dir", str(folder)])
     assert result.exit_code != 0
     assert "already exists" in result.output
-    assert hashlib.sha256(open(first, "rb").read()).hexdigest() == digest
+    assert hashlib.sha256(Path(first).read_bytes()).hexdigest() == digest
     assert len(list(folder.iterdir())) == 1
 
 
@@ -130,7 +130,7 @@ def test_vc1_an_empty_file_says_it_is_empty(app, tmp_path):
 
 def test_vc3_a_damaged_backup_is_refused_as_damaged(app, tmp_path):
     good = make_backup(app, tmp_path / "bk")
-    data = bytearray(open(good, "rb").read())
+    data = bytearray(Path(good).read_bytes())
     broken = tmp_path / "broken.sqlite"
     # Keep the 100-byte header so it still looks like a database, scramble everything after it.
     broken.write_bytes(bytes(data[:100]) + bytes(b ^ 0xFF for b in data[100:]))

@@ -238,7 +238,8 @@ def test_rs1_reset_then_gate_then_change(app, staff):
     assert garage.get("/account/password").status_code == 200
     page = garage.get("/account/password").get_data(as_text=True)
     assert "You must choose a new password before you continue." in page
-    assert garage.get("/static/css/style.css").status_code == 200
+    with garage.get("/static/css/style.css") as static_response:  # closing it releases the file
+        assert static_response.status_code == 200
     out = garage.post("/logout")
     assert out.status_code == 302 and out.headers["Location"].endswith("/login")
 
