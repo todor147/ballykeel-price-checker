@@ -1,4 +1,4 @@
-"""Inc-VAT view of the garage page (V1 to V6 in PLAN_V2.md). BRK-1042 lists at 48.50."""
+"""Inc-VAT view of the garage page (V1 to V6 in docs/PLAN.md part 2). BRK-1042 lists at 48.50."""
 import re
 
 import pytest

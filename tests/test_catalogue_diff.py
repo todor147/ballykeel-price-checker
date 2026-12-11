@@ -1,4 +1,4 @@
-"""Pure tests for core/catalogue_diff.py (D1 to D4 in PLAN.md section 8)."""
+"""Pure tests for core/catalogue_diff.py (D1 to D4 in docs/PLAN.md part 1 section 8)."""
 from ballykeel.core.catalogue_diff import (
     Part,
     build_warnings,

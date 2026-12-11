@@ -1,4 +1,4 @@
-"""Restore to before an upload (S4-1 to S4-8, PLAN_V2.md section 4)."""
+"""Restore to before an upload (S4-1 to S4-8, docs/PLAN.md part 2 section 4)."""
 import re
 
 import pytest

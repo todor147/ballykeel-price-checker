@@ -1,4 +1,4 @@
-"""Snapshot pruning (PR1 to PR5, PLAN_V2.md section 4)."""
+"""Snapshot pruning (PR1 to PR5, docs/PLAN.md part 2 section 4)."""
 import re
 
 import pytest

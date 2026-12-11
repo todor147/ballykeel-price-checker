@@ -1,4 +1,4 @@
-"""Upload, preview, confirm, discard and undo (U1 to U13 in PLAN.md section 8)."""
+"""Upload, preview, confirm, discard and undo (U1 to U13 in docs/PLAN.md part 1 section 8)."""
 import io
 import re
 import sqlite3

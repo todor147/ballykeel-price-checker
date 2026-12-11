@@ -1,4 +1,4 @@
-"""Backup and restore commands (B1 to B5, PLAN_V2.md section 4)."""
+"""Backup and restore commands (B1 to B5, docs/PLAN.md part 2 section 4)."""
 import hashlib
 import sqlite3
 from contextlib import closing

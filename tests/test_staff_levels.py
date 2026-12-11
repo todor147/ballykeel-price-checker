@@ -1,4 +1,4 @@
-"""Staff changing a garage's price level (L1 to L3 in PLAN.md section 8)."""
+"""Staff changing a garage's price level (L1 to L3 in docs/PLAN.md part 1 section 8)."""
 import pytest
 
 from ballykeel.data import garages

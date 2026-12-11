@@ -1,4 +1,4 @@
-"""Staff garage accounts screen: create, edit, disable, unlock, reset (C, E, D, U, RS in PLAN_V2.md)."""
+"""Staff garage accounts screen: create, edit, disable, unlock, reset (C, E, D, U, RS in docs/PLAN.md part 2)."""
 import re
 import sqlite3
 
@@ -378,7 +378,7 @@ def test_vb5_unlock_when_failed_logins_but_not_locked(app, staff):
 
 
 def test_email_change_does_not_end_the_garages_session(app, staff):
-    """Decision: the session is tied to the user id, not the email (see BUILD_LOG)."""
+    """Decision: the session is tied to the user id, not the email (see docs/BUILD_LOG.md)."""
     garage = app.test_client()
     login(garage, *BRONZE_LOGIN)
     staff.post(f"/staff/garages/{MURPHYS}/details",

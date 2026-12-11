@@ -1,9 +1,9 @@
-"""Pure tests for core/pricing.py (P1 to P5 in PLAN.md section 8, P6 to P9 in PLAN_V2.md)."""
+"""Pure tests for core/pricing.py (P1 to P5 in docs/PLAN.md part 1 section 8, P6 to P9 in docs/PLAN.md part 2)."""
 import pytest
 
 from ballykeel.core.pricing import DEFAULT_RATES, add_vat, format_eur, net_price, parse_rates
 
-# (list cents, bronze, silver, gold) from PLAN.md section 3
+# (list cents, bronze, silver, gold) from docs/PLAN.md part 1 section 3
 TABLE = [
     (4850, 4365, 4123, 3880),
     (995, 896, 846, 796),

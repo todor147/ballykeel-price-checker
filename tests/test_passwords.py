@@ -1,4 +1,4 @@
-"""Self-service password change (PW1 to PW5 in PLAN_V2.md)."""
+"""Self-service password change (PW1 to PW5 in docs/PLAN.md part 2)."""
 import pytest
 
 from ballykeel.db import get_db

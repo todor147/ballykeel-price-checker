@@ -1,4 +1,4 @@
-"""Pure tests for core/csv_import.py (C1 to C11 in PLAN.md section 8)."""
+"""Pure tests for core/csv_import.py (C1 to C11 in docs/PLAN.md part 1 section 8)."""
 from pathlib import Path
 
 import pytest

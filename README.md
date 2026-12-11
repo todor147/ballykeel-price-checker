@@ -2,7 +2,7 @@
 
 A small web app for Ballykeel Motor Factors. Staff upload a parts list from a CSV file. Trade garages log in and see their own discounted price and the exact stock for each part. It is built with Python, Flask and SQLite, and it is ready to be hosted behind HTTPS.
 
-Built with Claude Code as an AI assistant. The planning, mistakes and decisions are recorded in [BUILD_LOG.md](BUILD_LOG.md).
+Built with Claude Code as an AI assistant. The planning, mistakes and decisions are recorded in [docs/BUILD_LOG.md](docs/BUILD_LOG.md).
 
 ## Features
 
@@ -236,14 +236,14 @@ Other files:
 - `ballykeel/templates/` and `ballykeel/static/`.
 - `tests/`: the automated tests, including `test_e2e.py` (one long journey) and `test_csrf.py`.
 - `sample_data/`: the demo catalogue and the CSV files used in the demo script.
-- `docs/`: the submission note and the reply to Mary.
-- `PLAN.md`, `PLAN_V2.md` and `BUILD_LOG.md`: the plans and the build record.
+- `deploy/`: the PythonAnywhere setup script, WSGI file and the shared secret key rule.
+- `docs/`: the plan (`PLAN.md`), the build record (`BUILD_LOG.md`), the submission note and the reply to Mary.
 - `requirements.txt` (what the app needs), `requirements-dev.txt` (adds pytest, pytest-cov and ruff), `ruff.toml` and `pytest.ini`.
 - `instance/`: where the default database goes (not in git).
 
 ## Design decisions
 
-The decisions, with reasons, are in section 11 of [PLAN.md](PLAN.md), section 6 of [PLAN_V2.md](PLAN_V2.md) and [BUILD_LOG.md](BUILD_LOG.md). The main ones:
+The decisions, with reasons, are in [docs/PLAN.md](docs/PLAN.md) (part 1 section 11 and part 2 section 6) and [docs/BUILD_LOG.md](docs/BUILD_LOG.md). The main ones:
 
 - Money is stored as integer cents and prices are worked out with `Decimal`, rounded half up, per unit price. VAT is added to the rounded net unit price. No floats.
 - Discount rates are in the database (whole numbers, 0 to 50, never lower for a higher level) and changes are audited.

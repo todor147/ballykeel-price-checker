@@ -1,4 +1,4 @@
-"""HTTPS readiness (H1 to H4, PLAN_V2.md section 5): HSTS, secure cookies, ProxyFix, waitress."""
+"""HTTPS readiness (H1 to H4, docs/PLAN.md part 2 section 5): HSTS, secure cookies, ProxyFix, waitress."""
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from conftest import STAFF_LOGIN, login

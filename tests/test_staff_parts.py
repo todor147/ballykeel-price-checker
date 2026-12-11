@@ -1,4 +1,4 @@
-"""Staff parts search with all three level prices (SP1 to SP3 in PLAN_V2.md)."""
+"""Staff parts search with all three level prices (SP1 to SP3 in docs/PLAN.md part 2)."""
 from conftest import STAFF_LOGIN, login
 
 

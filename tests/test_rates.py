@@ -1,4 +1,4 @@
-"""Editable discount rates (R1 to R8 in PLAN_V2.md)."""
+"""Editable discount rates (R1 to R8 in docs/PLAN.md part 2)."""
 import sqlite3
 
 import pytest
